@@ -162,6 +162,37 @@ def test_a_folder_without_a_connection_uses_the_device_and_must_name_its_space(
     assert (made["project"], made["server"]) == (other, "https://preview.durumari.cloud")
 
 
+def test_the_folder_connection_path_warns_once_and_the_device_path_does_not(
+    tmp_path, monkeypatch, capsys
+):
+    from durumari_mcp import project_credentials, project_gateway
+
+    checked = []
+    monkeypatch.setattr(
+        project_credentials,
+        "load_project_profile",
+        lambda name: argparse.Namespace(check_workspace=checked.append),
+    )
+    monkeypatch.setattr(project_gateway, "ProjectGateway", lambda name, kind: ("folder", name))
+    folder = args_for(tmp_path)
+    folder.profile = "team"
+    assert secret_cli.gateway_for(folder) == ("folder", "team")
+    assert checked == [str(tmp_path.resolve())]
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and err.strip() == secret_cli.FOLDER_FALLBACK_WARNING
+    assert "device add" in err and "요" in err
+
+    monkeypatch.setattr(
+        cli_device,
+        "DeviceGateway",
+        lambda server, project, cwd, *, summary: argparse.Namespace(legacy=None),
+    )
+    device = args_for(tmp_path)
+    device.project = PROJECT
+    secret_cli.gateway_for(device)
+    assert capsys.readouterr().err == ""
+
+
 def test_summary_never_carries_more_than_the_command_line(tmp_path):
     long = args_for(tmp_path)
     long.child_command = ["--", "x" * 200]

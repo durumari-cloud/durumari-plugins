@@ -68,14 +68,14 @@
   let readCount=0;for(const doc of docs)if(doc.state==='read')readCount++;
   const count=readCount+'개 읽음 · '+docs.length+'개 문서 발견';if(countLabel.textContent!==count)countLabel.textContent=count;
   place(docs);drawNodes(docs);drawEdges();
-  const limited=eventLimitHit||limitedDocuments.has(selected);message.setAttribute('role',limited?'alert':'status');message.textContent=limited?'이 탐색에서 표시할 수 있는 범위에 도달했습니다. 해당 문서를 새 조회로 열어 이어서 읽어 주세요.':state.incomplete?'일부 탐색 기록이 아직 도착하지 않았습니다.':'';transform();
+  const limited=eventLimitHit||limitedDocuments.has(selected);message.setAttribute('role',limited?'alert':'status');message.textContent=limited?'이 탐색에서 표시할 수 있는 범위에 도달했어요. 해당 문서를 새 조회로 열어 이어서 읽어 주세요.':state.incomplete?'일부 탐색 기록이 아직 도착하지 않았어요.':'';transform();
  }
  // A narrow widget starts zoomed out so the first columns fit; the person can still pan and zoom afterwards.
  function fit(){const width=viewport.clientWidth;if(!width||width>=560)return;let right=0;for(const p of positions.values())right=Math.max(right,p.x+nodeW);zoom=Math.min(1,Math.max(.8,(width-16)/(right+12)));transform();}
  function renderReader(doc,unavailable=false){
   pane.replaceChildren();const back=element('button','그래프로 돌아가기');back.className='graph-mobile-back';back.onclick=()=>{root.dataset.mobileReader='false';buttons.get(selected)?.focus();};pane.append(back,element('h3',doc.title),element('small',(doc.state==='read'?(doc.coverage==='outline'?'문서 구성 조회':'읽은 범위'):'아직 읽지 않은 문서')+' · 버전 '+doc.revision));
-  if(doc.state!=='read'){pane.append(element('p',unavailable?'이 탐색에서는 문서를 더 불러올 수 없습니다. 새 조회로 열어 주세요.':'문서를 불러오는 중입니다.'));return;}
-  if(doc.partial)pane.append(element('p','일부 범위입니다.'));
+  if(doc.state!=='read'){pane.append(element('p',unavailable?'이 탐색에서는 문서를 더 불러올 수 없어요. 새 조회로 열어 주세요.':'문서를 불러오는 중이에요.'));return;}
+  if(doc.partial)pane.append(element('p','일부 범위예요.'));
   for(const section of doc.sections){const block=element('section','');block.className='source-section';if(section.title)block.append(element('h4',section.title));if(section.text)block.append(durumariMarkdown.section(section.text,section.title));if(section.id||section.sha256){const details=element('details','');details.append(element('summary','출처 정보'),element('p',[section.id,section.sha256].filter(Boolean).join(' · ')));block.append(details);}pane.append(block);}
   if(doc.after&&!eventLimitHit&&!limitedDocuments.has(doc.id)){const more=element('button','본문 더 읽기');more.onclick=()=>read(doc.id,doc.after);pane.append(more);}
  }
@@ -88,10 +88,10 @@
    if(after){doc.sections=[...current.sections,...doc.sections];if(doc.sections.length>100)throw new Error('section_limit');}emit('read',{document:{...source,sections:doc.sections}});
    for(const n of (source.neighbors||[]).slice(0,12)){if(!n||typeof n.id!=='string'||!Number.isSafeInteger(n.revision))continue;emit('discovered',{document:{...n,project_id:state.scope.project_id,sections:[]}});if(typeof n.relation==='string')emit('relation',{edge:{from:n.direction==='in'?n.id:id,to:n.direction==='in'?id:n.id,kind:'document',label:n.relation}});}
    draw();if(selected===id)renderReader(state.documents.get(id));
-  }catch(cause){if(token!==epoch)return;if(['exploration_limit','section_limit'].includes(cause.message)){showLimit(cause.message,id);return;}clear();root.hidden=false;message.setAttribute('role','alert');message.textContent='문서를 불러올 수 없습니다. 권한과 연결을 확인한 뒤 탐색을 다시 열어 주세요.';}
+  }catch(cause){if(token!==epoch)return;if(['exploration_limit','section_limit'].includes(cause.message)){showLimit(cause.message,id);return;}clear();root.hidden=false;message.setAttribute('role','alert');message.textContent='문서를 불러올 수 없어요. 권한과 연결을 확인한 뒤 탐색을 다시 열어 주세요.';}
  }
  function showLimit(reason,id=selected){if(reason==='section_limit')limitedDocuments.add(id);else eventLimitHit=true;draw();const doc=state?.documents.get(selected);if(doc)renderReader(doc,true);message.setAttribute('role','alert');}
- function rejected(cause){if(cause.message==='exploration_limit'){showLimit(cause.message);return;}clear();root.hidden=false;message.setAttribute('role','alert');message.textContent='탐색 기록을 확인할 수 없습니다. 다시 조회해 주세요.';}
+ function rejected(cause){if(cause.message==='exploration_limit'){showLimit(cause.message);return;}clear();root.hidden=false;message.setAttribute('role','alert');message.textContent='탐색 기록을 확인할 수 없어요. 다시 조회해 주세요.';}
  function select(id,mobile){if(!state?.documents.has(id))return;const previous=selected;selected=id;if(mobile)root.dataset.mobileReader='true';const doc=state.documents.get(id);renderReader(doc);draw();if(doc.state==='discovered'){try{if(previous&&previous!==id)emit('relation',{edge:{from:previous,to:id,kind:'traversal',label:'이어서 탐색'}});}catch(cause){rejected(cause);return;}read(id);}}
  function accept(value){
   let source;try{source=canonical(value);}catch{return false;}
@@ -99,8 +99,8 @@
   clear();globalView=false;clearResultDocument();document.querySelector('.result').hidden=true;ws.hidden=true;root.hidden=false;message.removeAttribute('role');
   // A narrow widget draws smaller nodes in closer columns so two columns fit without panning.
   const narrow=viewport.clientWidth>0&&viewport.clientWidth<560;nodeW=narrow?140:190;step=narrow?164:250;x0=narrow?12:40;canvas.style.setProperty('--node-w',nodeW+'px');
-  if(source.outcome==='empty'){message.textContent=source.message||'관련 Context가 없습니다.';return true;}
-  try{state=workspaceRuntime.create(source.scope);}catch{message.textContent='탐색 범위를 확인할 수 없습니다.';return true;}
+  if(source.outcome==='empty'){message.textContent=source.message||'관련 Context가 없어요.';return true;}
+  try{state=workspaceRuntime.create(source.scope);}catch{message.textContent='탐색 범위를 확인할 수 없어요.';return true;}
   ref=value?._meta?.exploration?.project_ref;sequence=0;try{for(const event of source.events)apply(event);}catch(cause){selected=[...state.documents.keys()][0];rejected(cause);return true;}
   if(state.documents.size===1){const original=source.events.find(e=>e.type==='read')?.document;if(original){root.hidden=true;showResultDocument({content:[{type:'text',text:JSON.stringify(original)}],_meta:{activity:{action:'read',outcome:'retrieved',context_id:original.id,project_id:original.project_id,revision:original.revision,project_ref:ref}}});return true;}}
   draw();fit();const first=[...state.documents.keys()][0];if(first)select(first,false);return true;

@@ -14,6 +14,9 @@ SKILLS = PLUGIN / "skills" if MONOREPO else ROOT / "skills"
 CLAUDE_PUBLIC = (
     ROOT / "plugins/durumari-claude-public" if MONOREPO else ROOT / "hosts/claude-public"
 )
+ANTIGRAVITY = (
+    ROOT / "plugins/durumari-antigravity" if MONOREPO else ROOT / "hosts/antigravity"
+)
 SKILL_VARIANTS = (
     ROOT / "plugins/skill-variants/render.py"
     if MONOREPO
