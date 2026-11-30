@@ -1180,11 +1180,18 @@ def create_context_server(
         allowed = secret_tools or (lambda: True)
 
         def secrets(
-            suffix: str = "", project_ref: str | None = None, **query: Any
+            suffix: str = "",
+            project_ref: str | None = None,
+            target_project_id: str | None = None,
+            **query: Any,
         ) -> dict[str, Any]:
             if not allowed():
                 raise AdapterError("tool_unavailable")
-            source = vault if project_ref is None else targeted(project_ref).secrets  # type: ignore[attr-defined]
+            source = (
+                vault
+                if project_ref is None and target_project_id is None
+                else targeted(project_ref, target_project_id).secrets  # type: ignore[attr-defined]
+            )
             result: dict[str, Any] = source(suffix, **query)
             return result
 
@@ -1192,6 +1199,7 @@ def create_context_server(
             secret_id: SecretId | None = None,
             after: Annotated[str, Field(pattern=r"^(?:[a-f0-9-]{36})?$")] = "",
             project_ref: Reference | None = None,
+            target_project_id: Reference | None = None,
         ) -> CallToolResult:
             """List space vault names you may see, or one secret's metadata. Never values.
 
@@ -1205,14 +1213,22 @@ def create_context_server(
             if secret_id is not None:
                 if after:
                     raise ToolError("invalid_tool_arguments")
-                return safe(lambda: secrets("/" + secret_id, project_ref))
-            return safe(lambda: secrets(project_ref=project_ref, after=after))
+                return safe(lambda: secrets("/" + secret_id, project_ref, target_project_id))
+            return safe(
+                lambda: secrets(
+                    project_ref=project_ref, target_project_id=target_project_id, after=after
+                )
+            )
 
         def durumari_secret_status(
-            operation_id: SecretId, project_ref: Reference | None = None
+            operation_id: SecretId,
+            project_ref: Reference | None = None,
+            target_project_id: Reference | None = None,
         ) -> CallToolResult:
             """Check an approval request made by `secret put`: state, counts and created IDs."""
-            return safe(lambda: secrets("/operations/" + operation_id, project_ref))
+            return safe(
+                lambda: secrets("/operations/" + operation_id, project_ref, target_project_id)
+            )
 
         register(
             durumari_secret_list,
