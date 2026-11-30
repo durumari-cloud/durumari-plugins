@@ -27,6 +27,10 @@ HINTS = {
     "env_exists_confirm_required": "--force로 덮어쓰거나 터미널에서 실행해 확인해 주세요.",
     "invalid_template_line": "durumari://NAME 참조는 값 전체여야 합니다(KEY=durumari://NAME).",
     "tool_unavailable": "이 연결에서는 비밀값을 쓸 수 없습니다. Agent 기기 연결에서 실행해 주세요.",
+    "device_approval_required": "브라우저에서 이 컴퓨터의 CLI를 승인한 뒤 다시 실행해 주세요.",
+    "device_approval_denied": "승인하지 않아 실행하지 않았습니다.",
+    "project_required": "--project <공간 ID>로 공간을 알려 주세요.",
+    "insufficient_scope": "웹의 연결된 앱에서 'CLI 기기'의 비밀값 사용(SECURE)을 켜 주세요.",
     "secret_refs_required": "--env VAR[=NAME]를 주거나 .env.durumari 템플릿을 만들어 주세요.",
     "secret_env_tier_forbidden": (
         "복구용·실행용 또는 정책상 금지된 비밀값은 .env 평문 파일로 내보낼 수 없습니다. "
