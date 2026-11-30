@@ -30,7 +30,7 @@ approved device delivery flow. The model never needs to see a value.
 
 | Step | How | Notes |
 |---|---|---|
-| List names, check a request | `durumari_secret_list`, `durumari_secret_status` tools, or `durumari-mcp secret list` / `secret status <operation_id>` | value-free; hidden in Chat (OAuth) connections |
+| List names, check a request | `durumari_secret_list`, `durumari_secret_status` tools, or `durumari-mcp secret list` / `secret status <operation_id>` | value-free; account and Chat connections see them only after SECURE (`secrets:list`) approval, for the space each call names |
 | Register an issued token | `durumari-mcp secret put NAME --from-cmd -- <issuing command>` | captures only the command's stdout |
 | Replace a same-named secret | `<producer> \| durumari-mcp secret put NAME --stdin --replace` | only stages it; the person approves on the secure screen |
 | Register a piped value | `<producer> \| durumari-mcp secret put NAME --stdin` | refuses a terminal; needs a pipe |
@@ -43,6 +43,29 @@ approved device delivery flow. The model never needs to see a value.
 Commands appear as the installed runtime gains them. Check with
 `durumari-mcp secret --help` before proposing one; if a command is missing, say the
 runtime needs an update (durumari-update) instead of inventing a workaround.
+
+## Which computer may use values
+
+`secret run`, `secret env` and `secret put` work on an approved device. There are two kinds:
+
+- **CLI device** (works in any folder): the first `secret` command on a computer opens the
+  browser; the person checks the device code shown in the terminal, confirms who they are
+  and approves. After that no folder or space asks again. Name the space with
+  `--project <space id>`, or put `# durumari-project: <space id>` in `.env.durumari`; a
+  folder that is connected supplies it. A terminal without a browser (server, SSH) prints
+  what to do: the person makes a code in the web 비밀값 view > 기기 설정 and runs
+  `durumari-mcp device add`. `durumari-mcp device status` shows this computer's device.
+- **Folder connection** (older): the folder approved with `context-connect`. It keeps
+  working; a computer that is a CLI device uses the device instead.
+
+A Skill that needs secrets works the same way on a CLI device: `durumari-mcp project-device
+enroll --skill NAME --project <space id>`, the person approves that Skill device in the web
+스킬 view, then `project-skills run --skill NAME --project <space id> -- <command>`.
+
+Never approve for the person, never type their password, and never ask them to read a
+code back to you. If a command stops with `device_approval_required`, tell the person the
+browser step is waiting and run the command again after they finish. A password change or
+90 days without use asks for the same approval once more.
 
 ## Approval
 

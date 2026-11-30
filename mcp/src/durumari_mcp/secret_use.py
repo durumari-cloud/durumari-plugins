@@ -96,7 +96,11 @@ def visible(gateway: Any) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     after = ""
     for _ in range(MAX_PAGES):
-        page = gateway.context_request(LISTING + "?limit=50" + ("&after=" + after if after else ""))
+        page = gateway.context_request(
+            gateway.listing_path(after)
+            if getattr(gateway, "cli_device", False)
+            else LISTING + "?limit=50" + ("&after=" + after if after else "")
+        )
         rows = page.get("items")
         if not isinstance(rows, list):
             raise AdapterError("invalid_project_response")
@@ -154,6 +158,8 @@ def device(gateway: Any, cache: SecretCache, *, refresh: bool = False) -> tuple[
 def fetch(
     gateway: Any, cache: SecretCache, refs: list[dict[str, Any]], target: Target
 ) -> tuple[list[dict[str, Any]], int]:
+    if getattr(gateway, "cli_device", False):
+        return fetch_cli(gateway, cache, refs, target)
     device_id, keys = device(gateway, cache)
     path = DEVICES + "/" + quote(device_id, safe="")
     try:
@@ -197,6 +203,70 @@ def fetch(
     return open_delivery(envelope, keys, cache, device_id, proof, request_bytes, refs)
 
 
+def fetch_cli(
+    gateway: Any, cache: SecretCache, refs: list[dict[str, Any]], target: Target
+) -> tuple[list[dict[str, Any]], int]:
+    """The same delivery for this computer's CLI device: the signed request names its
+    project, and the envelope is bound to the person, the device and that project."""
+
+    try:
+        return _fetch_cli(gateway, cache, refs, target)
+    except AdapterError as error:
+        name = target.label[len(target.kind) + 2 :]
+        if (
+            str(error) != "target_approval_required"
+            or len(target.label) >= 80
+            or not gateway.move_targets(target.kind, name, target.fingerprint)
+        ):
+            raise
+    # What this folder's connection was approved for now belongs to this device too.
+    return _fetch_cli(gateway, cache, refs, target)
+
+
+def _fetch_cli(
+    gateway: Any, cache: SecretCache, refs: list[dict[str, Any]], target: Target
+) -> tuple[list[dict[str, Any]], int]:
+    from durumari_mcp import cli_device
+
+    proof = gateway.challenge()
+    request = {
+        "project_id": gateway.project_id,
+        "secrets": [
+            {k: ref[k] for k in ("secret_id", "revision", "policy_revision")} for ref in refs
+        ],
+        "target": target.request(),
+    }
+    request_bytes = cli_device.signed("deliver", request)
+    envelope = gateway.context_request(
+        cli_device.ROOT + "/deliveries",
+        {
+            "challenge_id": proof["id"],
+            "signature": gateway.sign(proof, "deliver", request),
+            "request": request,
+        },
+        method="POST",
+    )
+    binding = {
+        "actor_id": proof["actor_id"],
+        "challenge_id": proof["id"],
+        "device_id": gateway.device_id,
+        "project_id": gateway.project_id,
+        "request_sha256": hashlib.sha256(request_bytes).hexdigest(),
+        "revision": proof.get("revision"),
+    }
+    return open_delivery(
+        envelope,
+        gateway.keys(),
+        cache,
+        gateway.device_id,
+        proof,
+        request_bytes,
+        refs,
+        binding=binding,
+        domain=cli_device.DOMAIN,
+    )
+
+
 def open_delivery(
     envelope: dict[str, Any],
     keys: Any,
@@ -205,8 +275,11 @@ def open_delivery(
     proof: dict[str, Any],
     request_bytes: bytes,
     refs: list[dict[str, Any]],
+    *,
+    binding: dict[str, Any] | None = None,
+    domain: str = DOMAIN,
 ) -> tuple[list[dict[str, Any]], int]:
-    binding = {
+    binding = binding or {
         "challenge_id": proof["id"],
         "connection_id": cache.connection_id,
         "device_id": device_id,
@@ -224,7 +297,7 @@ def open_delivery(
             )
         )
         key = HKDF(
-            algorithm=hashes.SHA256(), length=32, salt=None, info=DOMAIN.encode() + aad
+            algorithm=hashes.SHA256(), length=32, salt=None, info=domain.encode() + aad
         ).derive(shared)
         payload = json.loads(
             AESGCM(key).decrypt(

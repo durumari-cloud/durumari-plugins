@@ -320,6 +320,20 @@ def test_targeted_secret_reads_use_metadata_only_account_route(tmp_path, store):
     assert transport.calls[-1][1]["project_ref"] == REF_A
     with pytest.raises(AdapterError, match="invalid_project_operation"):
         account.targeted(REF_A).secrets("/values")
+    # A direct target names its space with the target header, never as a project_ref.
+    resolve = transport.request
+
+    def direct(path, **kwargs):
+        if path == "/api/v2/agent/context/target":
+            transport.calls.append((path, kwargs))
+            return {"project_id": kwargs["body"]["target_project_id"]}
+        return resolve(path, **kwargs)
+
+    transport.request = direct
+    account.direct_target(PROJECT_A).secrets()
+    assert transport.calls[-1][0] == "/api/v2/agent/context/secrets"
+    assert transport.calls[-1][1]["target_project_id"] == PROJECT_A
+    assert "project_ref" not in transport.calls[-1][1]
 
 
 def test_refreshed_credentials_are_durably_reloaded_by_sibling_clients(tmp_path, store):

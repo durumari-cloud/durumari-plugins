@@ -8,6 +8,7 @@ printed, logged or placed in an error: output is the name, version and IDs only.
 `secret run`, `secret env` and `secret cache` use values locally (`secret_local`).
 """
 
+import hashlib
 import os
 import re
 import shutil
@@ -67,6 +68,24 @@ def add_commands(subcommands: Any) -> None:
     from durumari_mcp.secret_local import add_commands as add_local_commands
 
     add_local_commands(actions)
+    for name, action in actions.choices.items():
+        if name == "cache":
+            continue
+        action.add_argument(
+            "--project", help="Space ID to use with this computer's approved CLI device"
+        )
+        action.add_argument("--server", help="Durumari server for the CLI device")
+    device = subcommands.add_parser(
+        "device", help="Approve this computer's CLI for secret use, without a folder connection"
+    )
+    choices = device.add_subparsers(dest="device_action", required=True, parser_class=type(device))
+    add = choices.add_parser("add", help="Enter a code made on the secure screen (no browser)")
+    add.add_argument("--code", help="Read the code from this argument instead of the prompt")
+    current = choices.add_parser("status", help="Show this computer's CLI device")
+    forget = choices.add_parser("forget", help="Remove this computer's device key and login")
+    for action in (add, current, forget):
+        action.add_argument("--server")
+        action.add_argument("--json", action="store_true", help="Print JSON")
 
 
 def read_capped(stream: IO[bytes]) -> bytes:
@@ -149,7 +168,35 @@ def normalize(raw: bytes, *, keep_newline: bool) -> str:
     return value
 
 
+PROJECT_LINE = re.compile(r"^#\s*durumari-project:\s*([a-f0-9-]{36})\s*$")
+
+
+def template_project(args: Any, cwd: Path) -> str | None:
+    """`# durumari-project: <space id>` in the .env template names the space for a CLI device."""
+    path = Path(getattr(args, "template", None) or cwd / ".env.durumari")
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines()[:50]:
+            found = PROJECT_LINE.match(line.strip())
+            if found:
+                return found.group(1)
+    except (OSError, UnicodeError):
+        pass
+    return None
+
+
+def summary_of(args: Any) -> str:
+    """What the approval page shows as this CLI's own words: the command, never a value."""
+    action = getattr(args, "secret_action", "")
+    if action == "run":
+        child = [part for part in getattr(args, "child_command", []) if part != "--"]
+        return ("secret run -- " + " ".join(child))[:80]
+    return ("secret " + action)[:80]
+
+
 def gateway_for(args: Any) -> Any:
+    """The folder connection when this folder has one and this computer is not yet a CLI
+    device; otherwise the CLI device, which works in any folder and names its space."""
+    from durumari_mcp.cli_device import DEFAULT_SERVER, DeviceGateway, DeviceStore
     from durumari_mcp.context_binding import bound_profile
     from durumari_mcp.legacy import manifest_path
     from durumari_mcp.onboarding import read_manifest
@@ -159,14 +206,34 @@ def gateway_for(args: Any) -> Any:
 
     cwd = Path(args.workspace).resolve(strict=True)
     root = binding_root(cwd)
-    name = args.profile or (
-        bound_profile(root, read_manifest(root)) if manifest_path(root).exists() else None
-    )
-    if not name:
-        raise AdapterError("project_credential_missing")
-    load_project_profile(name).check_workspace(str(cwd))
+    manifest = read_manifest(root) if manifest_path(root).exists() else None
+    name = args.profile or (bound_profile(root, manifest) if manifest is not None else None)
+    explicit = getattr(args, "project", None)
+    server = getattr(args, "server", None) or (manifest or {}).get("server") or DEFAULT_SERVER
+    use_device = bool(explicit) or not name
+    if not use_device and not args.profile:
+        use_device = DeviceStore(server).signed_in()
+    if not use_device and name:
+        load_project_profile(name).check_workspace(str(cwd))
+        os.chdir(cwd)
+        return ProjectGateway(name, "mcp")
+    project = explicit or template_project(args, cwd) or (manifest or {}).get("project_id")
+    if not project:
+        print(
+            "두루마리: 어느 공간의 비밀값인지 --project <공간 ID>로 알려 주세요. "
+            ".env.durumari에 '# durumari-project: <공간 ID>' 줄을 두면 생략할 수 있습니다.",
+            file=sys.stderr,
+        )
+        raise AdapterError("project_required")
     os.chdir(cwd)
-    return ProjectGateway(name, "mcp")
+    device = DeviceGateway(server, project, cwd, summary=summary_of(args))
+    if name and not explicit:
+        try:
+            load_project_profile(name).check_workspace(str(cwd))
+            device.legacy = ProjectGateway(name, "mcp")
+        except AdapterError:
+            pass  # No usable folder connection here: nothing to bring along.
+    return device
 
 
 def receipt(result: dict[str, Any], name: str) -> dict[str, Any]:
@@ -216,7 +283,30 @@ def execute(args: Any) -> None:
         from durumari_mcp.project_gateway import ContextFailure
 
         try:
-            result = receipt(gateway.context_request(ROUTE, body, method="POST"), args.name)
+            if getattr(gateway, "cli_device", False):
+                # A device login alone registers nothing: the device key signs the space,
+                # the name and the value's digest (never the value itself).
+                from durumari_mcp import cli_device
+
+                proof = gateway.challenge()
+                fields = {
+                    "label": args.name,
+                    "project_id": gateway.project_id,
+                    "replace": bool(args.replace),
+                    "request_key": key,
+                    "value_sha256": hashlib.sha256(
+                        body["value"].encode("utf-8", "surrogatepass")
+                    ).hexdigest(),
+                }
+                body.update(
+                    project_id=gateway.project_id,
+                    challenge_id=proof["id"],
+                    signature=gateway.sign(proof, "put", fields),
+                )
+                sent = gateway.context_request(cli_device.ROOT + "/secrets", body, method="POST")
+            else:
+                sent = gateway.context_request(ROUTE, body, method="POST")
+            result = receipt(sent, args.name)
         except ContextFailure as failure:
             if failure.error["code"] == "label_exists" and not args.replace:
                 print(
@@ -245,16 +335,73 @@ def execute(args: Any) -> None:
             print("보안 화면에서 확인·승인해 주세요: " + str(result["secure_url"]))
         return
     gateway = gateway_for(args)
+    device = getattr(gateway, "cli_device", False)
     if action == "list":
         if args.after and not re.fullmatch(ID, args.after):
             raise AdapterError("invalid_command_arguments")
-        result = gateway.context_request(ROUTE + ("?after=" + args.after if args.after else ""))
+        result = gateway.context_request(
+            gateway.listing_path(args.after)
+            if device
+            else ROUTE + ("?after=" + args.after if args.after else "")
+        )
     elif action == "info":
         if not re.fullmatch(ID, args.id):
             raise AdapterError("invalid_command_arguments")
-        result = gateway.context_request(ROUTE + "/" + args.id)
+        result = gateway.context_request(
+            gateway.item_path("secrets", args.id) if device else ROUTE + "/" + args.id
+        )
     else:
         if not re.fullmatch(ID, args.operation_id):
             raise AdapterError("invalid_command_arguments")
-        result = gateway.context_request(ROUTE + "/operations/" + args.operation_id)
+        result = gateway.context_request(
+            gateway.item_path("operations", args.operation_id)
+            if device
+            else ROUTE + "/operations/" + args.operation_id
+        )
     emit_json(result)
+
+
+def execute_device(args: Any) -> None:
+    """`device add|status|forget`: this computer's CLI device, apart from any folder."""
+    from pydantic import SecretStr
+
+    from durumari_mcp import cli_device
+    from durumari_mcp.project_gateway import ProjectTransport
+
+    store = cli_device.DeviceStore(args.server or cli_device.DEFAULT_SERVER)
+    transport = ProjectTransport(store.origin)
+    transport.via = "cli"
+    if args.device_action == "forget":
+        removed = store.clear()
+        result: dict[str, Any] = {"status": "forgotten" if removed else "absent"}
+        if args.json:
+            emit_json(result)
+        else:
+            print(
+                "이 컴퓨터의 CLI 기기 키와 로그인을 지웠습니다. 서버의 기기는 웹에서 회수해 주세요."
+                if removed
+                else "이 컴퓨터에 CLI 기기가 없습니다."
+            )
+        return
+    if args.device_action == "add":
+        code = args.code
+        if not code:
+            if not sys.stdin.isatty():
+                raise AdapterError("device_code_required")
+            code = input("웹 비밀값 화면 > 기기 설정에서 만든 기기 추가 코드: ")
+        result = cli_device.add_with_code(transport, store, code)
+    else:
+        data = store.load() or {}
+        if not data.get("token"):
+            raise AdapterError("device_approval_required")
+        result = transport.request(
+            cli_device.ROOT + "/current", token=SecretStr(data["token"]), scheme="Bearer"
+        )
+        result = {
+            key: result.get(key)
+            for key in ("id", "name", "platform", "state", "signed_in", "approval_expires_at")
+        }
+    if args.json:
+        emit_json(result)
+    else:
+        print(f"CLI 기기: {result.get('name')} ({result.get('platform')}) · {result.get('state')}")
