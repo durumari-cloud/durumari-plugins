@@ -231,7 +231,7 @@ def register_activity_tools(client: Any, register: Any) -> None:
         selection. This entrypoint does not grant permissions or read documents.
         """
         return CallToolResult(
-            content=[TextContent(type="text", text="두루마리 Context 화면을 열었습니다.")],
+            content=[TextContent(type="text", text="두루마리 Context 화면을 열었어요.")],
             structured_content={
                 "activity": {
                     "schema_version": 1,
