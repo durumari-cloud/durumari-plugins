@@ -29,6 +29,12 @@
       "target": "hosts/claude-public/skills/durumari-context",
       "description": "Find and read authorized Durumari space decisions, requirements, plans and status, or save an explicitly requested shared result. Use for relevant space work; skip unrelated general questions.",
       "body": "public.md"
+    },
+    {
+      "name": "antigravity-public",
+      "target": "hosts/antigravity/skills/durumari-context",
+      "description": "Find and read authorized Durumari space decisions, requirements, plans and status, or save an explicitly requested shared result. Use for relevant space work; skip unrelated general questions.",
+      "body": "public.md"
     }
   ]
 }

@@ -3,8 +3,8 @@
  const names={synthesis:'흩어진 근거를 함께 살펴보기',impact:'변경 전에 연결된 범위 살펴보기',decision:'지금의 결정에 이르기까지'};
  d.handlers.push((source,meta)=>{
   if(meta.tool!=='durumari_context_explore'||!Object.hasOwn(names,meta.view)||!Array.isArray(source.events))return false;
-  d.start(names[meta.view],meta.view==='impact'?'연결 관계는 영향 검토의 출발점입니다. 연결만으로 실제 충돌을 단정하지 않습니다.':'반환된 원문에 기록된 내용과 근거입니다. Agent 보고와 독립 검증은 구분합니다.');
-  if(source.outcome==='empty'){card('관련 Context가 없습니다',source.message||'검색어나 출발 문서를 다시 선택해 주세요.');return true;}let state;try{state=workspaceRuntime.create(source.scope);}catch{card('탐색 범위를 확인할 수 없습니다','다시 조회해 주세요.');return true;}for(const event of source.events)state=workspaceRuntime.apply(state,event);
+  d.start(names[meta.view],meta.view==='impact'?'연결 관계는 영향 검토의 출발점이에요. 연결만으로 실제 충돌을 단정하지 않아요.':'반환된 원문에 기록된 내용과 근거예요. Agent 보고와 독립 검증은 구분해요.');
+  if(source.outcome==='empty'){card('관련 Context가 없어요',source.message||'검색어나 출발 문서를 다시 선택해 주세요.');return true;}let state;try{state=workspaceRuntime.create(source.scope);}catch{card('탐색 범위를 확인할 수 없어요','다시 조회해 주세요.');return true;}for(const event of source.events)state=workspaceRuntime.apply(state,event);
   const documents=[...state.documents.values()],read=documents.filter(doc=>doc.state==='read'),grid=el('div','',meta.view==='decision'?'domain-timeline':'domain-grid');root.append(grid);
   for(const doc of read){
    const raw=source.events.filter(e=>e.type==='read'&&e.document?.id===doc.id).at(-1)?.document||{};
@@ -20,7 +20,7 @@
    const panel=card('연결된 검토 범위','');for(const edge of state.edges.values()){const from=state.documents.get(edge.from),to=state.documents.get(edge.to);const row=card((from?.title||edge.from)+' → '+(to?.title||edge.to),edge.label,panel);badge(row,'연결됨 · 영향 확인 필요');sourceButton(row,meta.project_ref,{context_id:to.id,revision:to.revision});}
   }
   const graph=card('근거 사이의 연결','');button(graph,'탐색 그래프 펼치기',()=>{d.clear();window.durumariExplorer.accept({content:[{type:'text',text:JSON.stringify(source)}],_meta:{exploration:{project_ref:meta.project_ref}}});});
-  if(!read.length)card('읽은 근거가 없습니다','발견한 문서를 먼저 읽으면 해당 범위의 내용이 표시됩니다.');
+  if(!read.length)card('읽은 근거가 없어요','발견한 문서를 먼저 읽으면 해당 범위의 내용이 표시돼요.');
   return true;
  });
 })();

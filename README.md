@@ -35,6 +35,18 @@ asks you to paste a password or token into the chat.
 Chat hosts do not install anything locally: add the remote MCP server
 `https://mcp.durumari.cloud/mcp` as a connector and approve it with OAuth.
 
+Gemini CLI Extensions Gallery:
+
+```sh
+gemini extensions install https://github.com/durumari-cloud/durumari-plugins
+```
+
+Antigravity:
+
+```sh
+agy plugin install https://github.com/durumari-cloud/durumari-plugins/tree/main/hosts/antigravity
+```
+
 ## Update
 
 Ask the Agent to update Durumari (the `durumari-update` skill), or run:
@@ -52,15 +64,17 @@ marketplace flow first.
 
 | Path | Content |
 | --- | --- |
+| `gemini-extension.json` | Root Gemini CLI extension manifest pairing `skills/` with remote MCP |
 | `skills/` | The one copy of every skill the Agent plugin ships |
 | `mcp/` | `durumari-mcp`: the Python MCP server, CLI, updater and installers (`mcp/bootstrap/`) |
 | `hosts/agent/` | Claude Code, Codex, Cursor, Gemini and Copilot manifests plus the plugin launcher |
+| `hosts/antigravity/` | Standalone Antigravity Marketplace plugin (`plugin.json`, `mcp_config.json`, `assets/logo.svg`) |
 | `hosts/claude-public/` | The Claude remote-MCP plugin |
 | `hosts/chat/` | The ChatGPT plugin (the registered app ID is a build input, never committed) |
 | `tools/` | Release build, Chat plugin build and the skill-variant generator |
 | `.claude-plugin/`, `.agents/plugins/`, `.cursor-plugin/` | Marketplace files of the release catalog |
 
-Host copies of `durumari-context` (Chat, public Claude and the copy packaged in
+Host copies of `durumari-context` (Chat, public Claude, Antigravity and the copy packaged in
 `durumari-mcp`) are generated from `skills/durumari-context` by
 `python tools/skill-variants/render.py`; CI fails when they drift.
 

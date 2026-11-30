@@ -27,6 +27,10 @@ ID = r"[a-f0-9-]{36}"
 MAX_CHARS = 64000
 MAX_BYTES = 256000
 ROUTE = "/api/v2/agent/secrets"
+FOLDER_FALLBACK_WARNING = (
+    "두루마리: 이 컴퓨터는 아직 폴더 연결로 비밀값을 쓰고 있어요. 곧 폴더 연결로는 "
+    "비밀값을 쓸 수 없게 돼요. 'durumari-mcp device add'로 이 컴퓨터를 한 번 승인해 주세요."
+)
 
 
 def add_commands(subcommands: Any) -> None:
@@ -216,6 +220,9 @@ def gateway_for(args: Any) -> Any:
     if not use_device and name:
         load_project_profile(name).check_workspace(str(cwd))
         os.chdir(cwd)
+        # The folder path is retiring (Context f96877fc, #159): warn until 0.4.106 stops
+        # choosing it; the message never names a secret or a value.
+        print(FOLDER_FALLBACK_WARNING, file=sys.stderr)
         return ProjectGateway(name, "mcp")
     project = explicit or template_project(args, cwd) or (manifest or {}).get("project_id")
     if not project:
