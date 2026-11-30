@@ -56,7 +56,7 @@
  function statusCard(source,meta){
   current={meta,source};
   const state=stateOf(source);
-  d.start('비밀값 요청','요청 진행 상태입니다. 승인과 값 입력은 보안 화면에서 해요.');
+  d.start('비밀값 요청','요청 진행 상태예요. 승인과 값 입력은 보안 화면에서 해요.');
   const panel=card(text(source.label)||kinds[source.kind]||'요청 결과','');
   badge(panel,states[state]||'확인 필요');
   if(Number.isSafeInteger(source.revision))badge(panel,'버전 '+source.revision);

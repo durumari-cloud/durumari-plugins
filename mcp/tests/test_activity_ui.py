@@ -273,7 +273,7 @@ def test_delivered_widget_keeps_report_decision_and_import_boundaries():
     assert "대체 관계 있음 · 효력 확인 필요" in html
     # Section moves verify the cited hash; a stored import needs a receipt.
     assert "section.sha256!==source.sha256" in html
-    assert "가져오기가 완료되지는 않습니다" in html
+    assert "가져오기가 완료되지는 않아요" in html
     # Widgets only use values the server sends: no invented import states or candidate kinds.
     for invented in ("'previewed'", "homonym", "자동으로 합치지 않음"):
         assert invented not in html

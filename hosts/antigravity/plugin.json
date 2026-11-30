@@ -1,0 +1,27 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "durumari",
+  "displayName": "Durumari",
+  "version": "0.4.106",
+  "description": "Search, read, and save shared project Context, decisions, and work records over Durumari Cloud MCP.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Check my Durumari connection status and available spaces",
+    "Find the latest project decisions in Durumari",
+    "Save this summary as a Context note in Durumari"
+  ],
+  "author": {
+    "name": "Durumari",
+    "url": "https://app.durumari.cloud"
+  },
+  "homepage": "https://app.durumari.cloud",
+  "repository": "https://github.com/durumari-cloud/durumari-plugins",
+  "license": "Apache-2.0",
+  "keywords": [
+    "context",
+    "knowledge",
+    "decisions",
+    "work-logs",
+    "mcp"
+  ]
+}
