@@ -29,14 +29,14 @@
 | `install` | `uv tool install <번들 wheel>` | runtime만 설치한다. 자격 증명은 바꾸지 않는다. |
 
 ### 2.2 runtime 명령 (`durumari-mcp`)
-`context-connect`, `context-status`, `context-remove`, `context-serve`(MCP 서버), `context <list|search|read|save|revise|delete|restore|history|operation>`(CLI), `update`/`release-install`, `project-skills`, `project-device`, `secret <put|list|info|status|run|env|cache>`(값은 파이프·자식 환경으로만, 출력 없음:·248), `prompt-context`(질문별 관련 Context 주입 훅:).
+`context-connect`, `context-status`, `context-remove`, `context-serve`(MCP 서버), `context <list|search|read|save|revise|delete|restore|history|operation>`(CLI), `update`/`release-install`, `project-skills`, `project-device`, `secret <put|list|info|status|run|env|cache>`(값은 파이프·자식 환경으로만, 출력 없음:·248), `device <add|status|forget>`(이 컴퓨터의 CLI 기기: 폴더 연결 없이 비밀값을 쓰는 승인된 기기, `docs/secret-run.md` 5절, #159), `prompt-context`(질문별 관련 Context 주입 훅:).
 
 ### 2.3 MCP 도구 (`context-serve`, 14개)
 `durumari_context_search`, `durumari_context_list`, `durumari_context_read`, `durumari_context_related`, `durumari_context_save`, `durumari_context_revise`, `durumari_context_version`, `durumari_context_operation`, `durumari_policy_index`, `durumari_project_status`, `durumari_skill_list`, `durumari_skill_read`, `durumari_secret_list`, `durumari_secret_status`.
 
 비밀값 도구 두 개는 읽기 전용(title·readOnlyHint)이며 metadata 권한이 있는 이름·버전·상태만 반환한다. 값·등록·교체·삭제·공유 도구는 없다. 새 값 등록은 로컬 `durumari-mcp secret put`(파이프)으로만 한다. 같은 이름 교체는 `secret put NAME --stdin --replace`로 요청만 하고(값은 암호화 보관, 항상 승인 필요), 실제 교체는 보안 화면에서 비밀번호 재확인 후 승인할 때만 일어난다(쓰기 권한 없거나 없는 이름은 같은 `secret_not_found`). Streamable HTTP(`/api/v2/mcp`)도 같은 두 도구를 공개한다. **[현행]**
 
-도구 노출은 요청 URL이 아니라 토큰의 연결 종류로 정한다. Agent 기기 연결은 위 도구 전부, Chat OAuth 연결(`/mcp`)은 Context·Policy·프로젝트 상태 도구 10개만 보고 비밀값 도구는 아직 보지 않는다(서버가 연결 출처를 매번 검사). `durumari_context_related`는 이웃 문서의 관계·제목·ID만 준다(`docs/context-neighbors.md`). **[현행]** (·245·247)
+도구 노출은 요청 URL이 아니라 토큰의 연결 종류로 정한다. Agent 기기 연결은 위 도구 전부를 본다. 공간 고정 Chat과 계정 연결(Chat OAuth·native `account-connect` 모두)은 SECURE `secrets:list`를 승인한 뒤에만 `durumari_secret_list`·`durumari_secret_status`를 보며, 요청마다 `project_ref` 또는 `target_project_id`로 지정한 공간의 이름·상태만 받는다(REST `GET /api/v2/agent/context/secrets`). 값 사용·등록은 승인된 기기(CLI·앱·브라우저 확장)만 한다(Context a6617959). CLI의 승인된 기기는 폴더 연결이거나, 사람이 본인 확인으로 한 번 승인한 CLI 기기다. CLI 기기의 로그인(`mpd_`)은 `/api/v2/agent/cli-devices/**`만 받으며 Context·MCP 경로는 인식하지 않는다(Context 2de33c88). `durumari_context_related`는 이웃 문서의 관계·제목·ID만 준다(`docs/context-neighbors.md`). **[현행]** (·245·247)
 
 `durumari_policy_index`는 인자 없이 부르면 시작 색인을 준다. 전체 행이 예산에 들어가지 않으면 기존 크기 안에서 적용 조건을 줄여(끝에 `…`. `when_truncated`는 원문이 160자를 넘을 때만) 더 많은 Policy를 싣고, 그래도 남으면 `truncated`와 `next_after`를 준다. `after=next_after`로 이어 읽고, `after=0`부터 읽으면 적용 조건을 160자까지 준다. 인자를 모르는 옛 클라이언트와 hook도 시작 색인의 행은 그대로 읽는다.
 

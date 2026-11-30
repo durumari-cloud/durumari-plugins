@@ -628,7 +628,8 @@ class ProjectGateway:
                 r"/api/v2/agent/secrets(?:/(?:operations(?:/[a-f0-9-]{36})?|[a-f0-9-]{36}))?", route
             )
             or re.fullmatch(
-                r"/api/v2/agent/secret-devices(?:/[a-f0-9-]{36}/(?:challenges|deliveries))?",
+                r"/api/v2/agent/secret-devices"
+                r"(?:/[a-f0-9-]{36}/(?:challenges|deliveries|target-exports))?",
                 route,
             )
         )

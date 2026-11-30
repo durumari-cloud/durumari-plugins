@@ -8,7 +8,7 @@
   color-scheme:light dark;
   font:14px/1.5 'Wanted Sans',system-ui,sans-serif;color:var(--text);background:var(--surface-app);
   /* 상태색: 배경은 상태색을 카드색에 섞어 만들어 밝은 테마·어두운 테마 모두에서 글자가 읽힌다. */
-  --w-card-radius:14px;
+  --w-card-radius:var(--radius-lg);
   --w-brand-text:var(--brand-strong);
   --w-success-text:var(--success);
   --w-warning-text:var(--warning);
@@ -90,10 +90,11 @@ button:hover{background:var(--surface-hover)}
 button:disabled{opacity:.55;cursor:wait}
 button:focus-visible,input:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
 .w-actions,.actions{display:flex;flex-wrap:wrap;gap:8px}
+.actions:not(:has(>:not([hidden]))){display:none}
 .w-actions button:first-child,.actions button:first-child,button[data-primary]{background:var(--brand);border-color:var(--brand);color:var(--text-inverse)}
 .w-actions button:first-child:hover,.actions button:first-child:hover,button[data-primary]:hover{background:var(--brand-strong);border-color:var(--brand-strong)}
 .w-card>button,.w-row>button,.w-card>.w-actions{justify-self:start}
-input{width:100%;min-width:0;min-height:40px;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-app);color:inherit}
+input{width:100%;min-width:0;min-height:40px;padding:0 12px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--surface);color:inherit}
 input::placeholder{color:var(--text-muted)}
 input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;flex:none;accent-color:var(--brand)}
 label:has(>input[type=checkbox]){display:flex;align-items:center;gap:var(--space-2);margin:0;font-size:13px}
@@ -122,7 +123,7 @@ main .markdown :is(p,ul,ol,blockquote),main .markdown-table,main .markdown .mark
 main .markdown p{white-space:normal}
 main .markdown :is(ul,ol){padding-left:22px;list-style:disc}main .markdown ol{list-style:decimal}main .markdown ul ul{list-style:circle}
 main .markdown li>:last-child{margin-bottom:0}main .markdown li>p{margin:0}
-main .markdown blockquote{padding:2px 0 2px 14px;border-left:3px solid var(--brand-border);color:var(--text-muted)}
+main .markdown blockquote{padding:8px 14px;border-radius:var(--radius-sm);background:var(--surface-app);color:var(--text-muted)}
 main .markdown hr{border:0;border-top:1px solid var(--border);margin:18px 0}
 main .markdown a{color:var(--brand);text-decoration:underline;text-underline-offset:2px}
 main .markdown code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;background:var(--surface-app);border-radius:4px;padding:1px 5px}

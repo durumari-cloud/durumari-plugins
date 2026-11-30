@@ -221,6 +221,11 @@ def execute(args: Any) -> None:
 
         execute_secret(args)
         return
+    if args.command == "device":
+        from durumari_mcp.secret_cli import execute_device
+
+        execute_device(args)
+        return
     if args.command == "prompt-context":
         from durumari_mcp.prompt_context import execute as execute_prompt_context
 

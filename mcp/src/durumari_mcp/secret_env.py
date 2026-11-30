@@ -317,22 +317,23 @@ def run_child(
     return 128 - code if code < 0 else code
 
 
-def run_target(workspace: Path, command: list[str]) -> Target:
+def run_target(workspace: Path, command: list[str], scope: str | None = None) -> Target:
     args = command[1:] if command[:1] == ["--"] else command
     if not args:
         raise AdapterError("run_command_required")
     name = Path(args[0]).name
     if sys.platform == "win32":
         name = re.sub(r"\.(exe|cmd|bat|com)$", "", name.lower())
-    return Target.of("run", str(workspace), name)
+    # A CLI device ties a target to the repository (`scope`), a folder connection to the folder.
+    return Target.of("run", scope or str(workspace), name)
 
 
-def env_target(workspace: Path, output: Path) -> Target:
+def env_target(workspace: Path, output: Path, scope: str | None = None) -> Target:
     try:
         relative = output.relative_to(workspace).as_posix()
     except ValueError:
         relative = output.as_posix()
-    return Target.of("env", str(workspace), relative)
+    return Target.of("env", scope or str(workspace), relative)
 
 
 def references(args: Any, workspace: Path) -> tuple[dict[str, str], list[Line]]:
@@ -362,7 +363,7 @@ def execute_run(args: Any, gateway: Any, cache: Any, workspace: Path) -> None:
     from durumari_mcp.secret_use import resolve
 
     pairs, lines = references(args, workspace)
-    target = run_target(workspace, args.child_command)
+    target = run_target(workspace, args.child_command, getattr(gateway, "target_scope", None))
     resolved = resolve(gateway, cache, list(pairs.values()), target, offline=args.offline)
     secret_values = list(resolved.values.values())
     environment = dict(os.environ)
@@ -407,7 +408,11 @@ def execute_env(args: Any, gateway: Any, cache: Any, workspace: Path) -> None:
     offline = False
     if names:
         resolved = resolve(
-            gateway, cache, names, env_target(workspace, output), offline=args.offline
+            gateway,
+            cache,
+            names,
+            env_target(workspace, output, getattr(gateway, "target_scope", None)),
+            offline=args.offline,
         )
         values, cached, offline = resolved.values, resolved.cached, resolved.offline
     text = render(lines, values)

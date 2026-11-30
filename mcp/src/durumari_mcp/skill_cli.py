@@ -81,6 +81,10 @@ def add_commands(subcommands: Any) -> None:
             ],
         )
         parser.add_argument("--skill")
+        parser.add_argument(
+            "--project", help="Space ID: use this computer's CLI device, no folder connection"
+        )
+        parser.add_argument("--server", help="Durumari server for the CLI device")
         if name == "project-skills":
             parser.add_argument("--version")
             parser.add_argument(
@@ -264,9 +268,12 @@ def fetch_credentials(
             {"challenge_id": proof["id"], "signature": signature},
             method="POST",
         )
+        holder, holder_id = getattr(
+            gateway, "binding_holder", ("connection_id", gateway.profile.connection_id)
+        )
         binding = {
             "project_id": gateway.profile.project_id,
-            "connection_id": gateway.profile.connection_id,
+            holder: holder_id,
             "device_id": device["id"],
             "challenge_id": proof["id"],
             "revision": device["revision"],
@@ -579,12 +586,78 @@ def install_skill(
     return result
 
 
+def execute_on_device(args: Any, project: str | None) -> None:
+    from durumari_mcp import cli_device
+
+    if not project:
+        raise AdapterError("project_required")
+    command: list[str] = getattr(args, "child_command", None) or []
+    command = command[1:] if command[:1] == ["--"] else command
+    run = args.command == "project-skills" and args.operation == "run"
+    if run and not command:
+        raise AdapterError("run_command_required")
+    summary = f"{args.command} {args.operation}" + (f" {args.skill}" if args.skill else "")
+    gateway: Any = cli_device.DeviceSkillGateway(
+        cli_device.DeviceGateway(
+            getattr(args, "server", None) or cli_device.DEFAULT_SERVER,
+            project,
+            Path.cwd().resolve(),
+            summary=summary[:80],
+        )
+    )
+    if args.command == "project-skills" and args.operation == "list":
+        print(json.dumps(gateway.request("/api/v2/agent/skills")))
+        return
+    if not run and args.command != "project-device":
+        raise AdapterError("project_credential_missing")
+    row = selected(gateway, args.skill)
+    if run:
+        device = skill_device(gateway, row)
+        if device["state"] != "approved":
+            raise AdapterError("device_approval_required")
+        keys = local_keys(gateway, row["id"], create=False)
+        raise SystemExit(run_skill(fetch_credentials(gateway, device, keys), command))
+    if args.operation == "forget":
+        raise AdapterError("project_credential_missing")
+    keys = local_keys(gateway, row["id"], create=args.operation == "enroll")
+    if args.operation == "enroll":
+        print(json.dumps(enroll_device(gateway, row)))
+        return
+    device = skill_device(gateway, row)
+    if args.operation == "status":
+        print(
+            json.dumps(
+                {
+                    "device_id": device["id"],
+                    "state": device["state"],
+                    "approved_version": device["version"],
+                    "provider_registration": device["provider_registration"],
+                }
+            )
+        )
+        return
+    if device["state"] != "approved":
+        raise AdapterError("device_approval_required")
+    print(
+        json.dumps(
+            {
+                "status": "stored_in_os_credentials",
+                "credential_count": receive(gateway, device, keys),
+            }
+        )
+    )
+
+
 def execute(args: Any) -> None:
     from durumari_mcp.context_removal import local_profile
 
     args.profile = args.profile or local_profile(Path.cwd().resolve())
-    if not args.profile:
-        raise AdapterError("project_credential_missing")
+    project = getattr(args, "project", None)
+    if project or not args.profile:
+        # No folder connection, or a space named outright: this computer's CLI device holds
+        # the Skill device (enroll, status, receive, run and list only).
+        execute_on_device(args, project)
+        return
     command: list[str] = getattr(args, "child_command", None) or []
     command = command[1:] if command[:1] == ["--"] else command
     if args.command == "project-skills" and args.operation == "run" and not command:

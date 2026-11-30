@@ -639,4 +639,6 @@ class AccountTargetView:
         parameters = {key: value for key, value in query.items() if value}
         if parameters:
             path += "?" + urlencode(parameters)
-        return self._account.request(path, project_ref=self._ref)
+        # A direct target names its space with X-Durumari-Target-Project, a conversation
+        # target with X-Durumari-Project-Ref; the server takes exactly one.
+        return self._account.request(path, **self._target())

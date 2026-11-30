@@ -46,6 +46,22 @@
 - 무효화: 목록의 revision·policy_revision 불일치, `use_tool` 상실·이름 사라짐(캐시 삭제), 만료(서버 `cache_seconds` 기본 86,400초, 클라이언트 상한 7일).
 - 오프라인(`project_delivery_unknown`·`project_unavailable` 또는 `--offline`): 만료 전이고 같은 대상에서 받은 값만.
 
-## 5. 한계
+## 5. CLI 기기 (폴더 연결 없이)
+
+설계: Context 2de33c88, 이슈 #159. 서버 계약은 `backend/src/durumari/skills/cli_devices.py`.
+
+- 이 컴퓨터가 CLI 기기이면 `secret run/env/put/list/info/status`는 폴더 연결 대신 기기 경로(`/api/v2/agent/cli-devices/**`)를 쓴다. 기기 키와 로그인은 OS 보관함 `DURUMARI.CliDevice.v1`에 서버 주소별로 둔다.
+- 처음 쓸 때: CLI가 `127.0.0.1`의 임의 포트를 열고 브라우저를 `…/cli-devices/authorize`로 보낸다(공개키, PKCE 검증값의 해시, 포트). 사람이 본인 확인으로 승인하면 브라우저가 일회용 코드를 이 컴퓨터로 돌려주고, CLI가 코드 + 검증값 + 기기 키 서명으로 교환한다. 5분 안에 승인이 없으면 `device_approval_required`로 끝난다.
+- 브라우저를 열 수 없으면(SSH, 화면 없는 Linux) 승인을 시작하지 않고 안내만 출력한다. 사람이 웹에서 만든 코드를 `durumari-mcp device add`에 입력한다. CLI가 보인 코드를 웹에 입력하는 방식은 없다.
+- 공간: `--project <공간 ID>` → `.env.durumari`의 `# durumari-project: <공간 ID>` → 연결된 폴더의 공간 순서로 정한다.
+- 연결 선택: `--project`를 주었거나 폴더 연결이 없으면 CLI 기기. 폴더 연결이 있고 이 컴퓨터가 이미 CLI 기기이면 CLI 기기. 그 밖에는 폴더 연결.
+- 전달: 서명 본문에 공간 ID가 들어간다(`{"purpose":"deliver","request":{project_id, secrets, target}}`). 봉투는 `durumari-cli-device-v1` 도메인으로 봉인되고 사람·기기·공간에 묶인다. 등록(`put`)도 기기 키가 공간·이름·값의 sha256을 서명한다.
+- 대상 지문: Git 원격이 있으면 저장소 기준(`git:` + 저장소 식별 해시)이라 워크트리와 클론이 같은 대상이다. 원격이 없으면 폴더 경로다.
+- 폴더 연결에서 승인받은 대상: 같은 폴더에 폴더 연결이 있으면, 첫 사용 승인이 필요하다는 응답을 받았을 때 두 기기 키로 서명해 그 승인을 CLI 기기로 옮기고 한 번 다시 시도한다(`…/secret-devices/{id}/target-exports`).
+- 로그인이 끝난 경우(비밀번호 변경, 90일 미사용): 다음 호출이 승인을 한 번 다시 받고 이어서 실행한다. 기기 키와 승인된 대상은 유지된다.
+- 스킬 기기: 폴더 연결이 없거나 `--project <공간 ID>`를 주면 `project-device enroll|status|receive`와 `project-skills run|list`가 CLI 기기를 쓴다. 스킬 기기는 폴더 연결 대신 CLI 기기에 붙고(`/api/v2/agent/cli-devices/skill-devices`), 사람이 웹에서 승인하기 전에는 값이 나가지 않는 규칙과 버전·슬롯 규칙은 그대로다. 스킬 설치·가져오기·동기화는 Context를 읽는 연결이 맡는다.
+- `durumari-mcp device status|add|forget`: 이 컴퓨터의 기기 상태, 코드로 추가, 로컬 키·로그인 삭제(서버의 기기는 웹에서 회수).
+
+## 6. 한계
 
 "Agent로부터 완전 격리"가 아니라 "두루마리 경로에서 값 비노출"이다. 자식 명령의 출력, 생성된 `.env`, Windows·Linux 저장소는 같은 사용자 권한의 Agent가 읽을 수 있다. 출력 차단 훅은 5단계(트랙 C), push 대상은 3단계, keychain import·웹 승인 화면은 4단계.
