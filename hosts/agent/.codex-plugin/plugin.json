@@ -1,6 +1,6 @@
 {
   "name": "durumari",
-  "version": "0.4.106",
+  "version": "0.4.154",
   "description": "Cloud Context for authorized projects over standard MCP and CLI.",
   "author": {
     "name": "Durumari"
@@ -19,5 +19,33 @@
       "두루마리 연결 상태를 확인해줘",
       "두루마리에서 이 공간의 최신 Context를 가져와줘"
     ]
+  },
+  "hooks": {
+    "hooks": {
+      "PreToolUse": [
+        {
+          "matcher": "^(Bash|shell|local_shell|exec_command|unified_exec|apply_patch|Read|Grep|Write|Edit|MultiEdit|NotebookEdit|mcp__.+__durumari_file_upload)$",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "command -v durumari-mcp >/dev/null 2>&1 && durumari-mcp secret-guard 2>/dev/null; exit 0",
+              "timeout": 5
+            }
+          ]
+        }
+      ],
+      "SessionStart": [
+        {
+          "matcher": "compact",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "command -v durumari-mcp >/dev/null 2>&1 && durumari-mcp account-hook 2>/dev/null; exit 0",
+              "timeout": 5
+            }
+          ]
+        }
+      ]
+    }
   }
 }

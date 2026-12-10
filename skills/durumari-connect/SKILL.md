@@ -206,6 +206,10 @@ quarantine, and the team's shared `durumari.yaml` when present) remains. Preserv
 5. Verify server status, an explicit Context write receipt and read-back separately.
    Host settings discovery and reload must be checked on the actual host; generated
    files alone do not prove an active MCP session.
+6. If the chosen space has little or no Context and the local tools
+   `durumari_local_import_sources`/`durumari_local_import_prepare` are available, offer
+   once to look for earlier decisions and unfinished work on this device (durumari-migrate,
+   "Candidates from this device"). Only offer; read nothing until the person agrees.
 
 ## Hooks this adds
 

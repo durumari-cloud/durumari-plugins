@@ -153,8 +153,13 @@ def _sync_connected_skills(configured: dict[str, Any], agents: list[str]) -> dic
     try:
         gateway = SkillGateway(configured["profile"], "mcp")
         configured_agents: list[str] = configured.get("configured_agents", agents)
+        # The server records Skill installations for its known hosts; Grok Build uses the
+        # shared .durumari/skills copy under the generic MCP client until it is added there.
         report: dict[str, Any] = {
-            "clients": [required_skills.sync(gateway, agent) for agent in configured_agents]
+            "clients": [
+                required_skills.sync(gateway, "mcp" if agent == "grok" else agent)
+                for agent in configured_agents
+            ]
         }
     except Exception as error:
         # The approval and binding have already succeeded. A synchronization failure
@@ -505,7 +510,7 @@ def execute(args: Any) -> None:
                 gate.check(gate.scope)
 
             before_tool = check_execution
-        server = create_context_server(client, before_tool=before_tool)
+        server = create_context_server(client, before_tool=before_tool, carry_saved_document=True)
         hide_unavailable(server, HiddenFeatures(client.release))
         serve_stdio(server)
         return

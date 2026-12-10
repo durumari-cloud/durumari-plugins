@@ -3,6 +3,7 @@
 # connects a folder: after it, the person asks their Agent "두루마리 연결해 줘".
 #   irm __DURUMARI_ORIGIN__/downloads/install.ps1 | iex
 #   $env:DURUMARI_MCP_CLIENT = 'codex'; irm __DURUMARI_ORIGIN__/downloads/install.ps1 | iex
+# The client is codex, claude, cursor, gemini or grok (Grok Build); without it every one found.
 # The earlier $env:DURUMARI_CLIENT, DURUMARI_SERVER and DURUMARI_INSTALLER still work.
 # Run through iex, so it never calls exit (that would close the person's shell), and everything
 # runs inside one script block so no preference, variable or function stays in that shell.

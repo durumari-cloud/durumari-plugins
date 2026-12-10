@@ -116,6 +116,7 @@ Context 도구 범위이며, 다른 도구를 지어내지 않습니다.
 |---|---|
 | 문서 목록·검색·한 문서 전문 | `durumari_context_browser` |
 | 선택한 텍스트·파일 가져오기 | `durumari_context_import` |
+| 이 대화의 Notion 커넥터로 읽은 페이지 넘기기 | `durumari_notion_import_prepare` |
 | 파일 조회·관리 | `durumari_files_browser` (`browse` 또는 `manage`) |
 | 검토 요청 조회·관리 | `durumari_reviews_browser` (`browse` 또는 `manage`) |
 | 사람의 비밀값 관리 | `durumari_secret_browser` |
@@ -127,6 +128,17 @@ revision·hash만 회수합니다. 대기는 한 번에 최대 15초이며 pendi
 연 것만으로 완료라고 보고하지 않습니다. 파일 바이트·비밀값·비밀번호는 결과에 없습니다.
 가져오기는 사람이 제공하고 미리보기에서 고른 자료만 처리하며 원본은 유지하고 중복은
 기본적으로 건너뜁니다. 접근할 수 없는 호스트의 과거 채팅 전체를 가져오지 않습니다.
+
+Notion 커넥터가 이 대화에 함께 붙어 있고 사용자가 특정 Notion 페이지·데이터베이스를
+가져오자고 하면, 범위(최대 50쪽)를 확인하고 그 커넥터로 페이지를 읽은 뒤
+`durumari_notion_import_prepare`(`approved_by_person: true`)에 페이지마다 ID·제목·
+Markdown 본문·상위 페이지·데이터베이스·속성을 넘깁니다. 본문이 이 대화의 도구 호출을
+지나므로 한 번에 10~20쪽 정도로 나누고, 나머지는 새 `request_key`로 다시 부릅니다.
+서버가 작업마다 새 키로 봉인하고 키는 `browser_url`의 `#import-key=`에만 담으며 키와
+본문을 저장하지 않습니다. `summary`의 개수를 알려 주고 `browser_url`을 건넵니다. 사람이
+그 화면에서 문서 유형을 고르고 확정하기 전에는 아무것도 저장되지 않습니다. 주소의 `#`
+뒤 키를 다른 곳에 옮겨 적지 않습니다. Notion 커넥터가 없으면 `durumari_context_import`로
+화면을 열어 사람이 Notion 내보내기를 올리거나 Notion을 연결하게 합니다.
 
 요청 알림: 두루마리 도구 결과 끝에 `Durumari requests: 내 차례 N건 …` 줄이 붙으면
 다음 답에서 다른 작업보다 먼저 사용자에게 알리고 지금 확인할지 묻습니다. 제목은

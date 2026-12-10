@@ -32,8 +32,18 @@ approved device delivery flow. The model never needs to see a value.
 |---|---|---|
 | List names, check a request | `durumari_secret_list`, `durumari_secret_status` tools, or `durumari-mcp secret list` / `secret status <operation_id>` | value-free; account and Chat connections see them only after SECURE (`secrets:list`) approval, for the space each call names |
 | Register an issued token | `durumari-mcp secret put NAME --from-cmd -- <issuing command>` | captures only the command's stdout |
-| Replace a same-named secret | `<producer> \| durumari-mcp secret put NAME --stdin --replace` | only stages it; the person approves on the secure screen |
+| Register several keys from a JSON reply | `durumari-mcp secret put --from-cmd --field NAME=$.path --field NAME2=$.other.path -- <issuing command>` | each path becomes its own secret; the rest of the output is shown with every value masked (no jq); `--capture-stderr` holds the command's stderr and shows it masked |
+| Retry a put that failed after issuing | `durumari-mcp secret put --resume [NAME] [--request-key KEY]` | a failed upload or issuing command leaves the output sealed in this computer's OS key store for 3 days; `--resume` retries the same request, `--resume --field NAME=PATH` picks a path again, `--resume --discard` deletes it |
+| Replace a same-named secret | `<producer> \| durumari-mcp secret put NAME --stdin --replace` | only stages it; the person approves on the secure screen. A token needs the token options below again (fresh expiry); a text secret becomes a token when they are given (0.4.135+) |
 | Register a piped value | `<producer> \| durumari-mcp secret put NAME --stdin` | refuses a terminal; needs a pipe |
+| Register a token with its expiry | `<producer> \| durumari-mcp secret put NAME --stdin --kind token --expires-on YYYY-MM-DD --issuance-url URL --rotation-url URL` (`--no-expiry` instead of `--expires-on` for a token that never expires) | the web form's token fields; the receipt and `secret list`/`info` show `kind` and `expires_on`. A wrong or past date, a token option without `--kind token`, or a missing location stops before anything is read, with a fixed code (0.4.135+) |
+| Register a file | `<producer> \| durumari-mcp secret put NAME --stdin --kind file --filename NAME.ext` | one file of up to 192,000 bytes, stored byte for byte; replace files on the secure screen (0.4.135+) |
+| Register a login account | `durumari-mcp secret account add SERVICE --login-url URL --login-id ID --password-from-cmd -- <password manager command>` (or `--password-stdin`; a terminal prompts hidden) | no option takes the password; nothing is stored until the person approves on the secure screen; `--replace` updates the same service and login ID (0.4.116+) |
+| Import accounts from a CSV | `durumari-mcp secret account import --csv FILE [--service NAME]` | AWS console files in English or Korean (User name, Password, Console sign-in URL · 사용자 이름, 암호, 콘솔 로그인 URL) or service,login_url,login_id,password; one approval for every row; the file is not deleted (0.4.116+; Korean headers 0.4.120+) |
+| Make a new key and send it | `durumari-mcp secret generate NAME --kind aes256-keyring --env live --target github:OWNER/REPO@ENV` | the server makes and keeps the value; the person approves; you get key IDs and per-target results only |
+| Rotate (leak response) | `durumari-mcp secret rotate NAME [--leaked]`, later `secret retire NAME` | every registered target gets the new value; a keyring keeps old keys until retired |
+| Deliver to another place | `durumari-mcp secret add-target NAME --target github:OWNER/REPO[@ENV][#SECRET][!]` or `manual:NAME` | `!` asks to overwrite a same-named GitHub secret |
+| Check a key request | `durumari-mcp secret key-status <request_id>` | value-free receipt |
 | Value the person holds | web 비밀값 view (secure screen) | the Agent never receives it |
 | Use in one command | `durumari-mcp secret run --env VAR[=NAME] -- <command>` | env only, nothing printed |
 | `.env` for a tool | `.env.durumari` template + `durumari-mcp secret env` | gitignored, owner-only |
@@ -85,20 +95,34 @@ browser step is waiting and run the command again after they finish. A password 
 2. Tell the user: "<제공자> 토큰을 발급해 두루마리에 `NAME`으로 저장합니다. 값은
    화면에 나오지 않습니다. 진행할까요?"
 3. After "응": `durumari-mcp secret put NAME --from-cmd -- <issuing command>`.
+   If the token expires, ask for its expiry date and where it is issued and rotated, and
+   add `--kind token --expires-on YYYY-MM-DD --issuance-url URL --rotation-url URL`
+   (`--no-expiry` when it never expires), so the vault can warn before it expires.
 4. Report name, version and id only. If an operation id came back, report that it waits
    for approval and how to check it.
+5. If it failed after the value was issued, do not issue again: the output is kept sealed
+   on this computer. Fix the cause and run `durumari-mcp secret put --resume`.
 
 If the provider issues tokens only in its web page, the person copies the token there.
 Then, after confirming, pipe the clipboard without displaying it
 (`pbpaste | durumari-mcp secret put NAME --stdin` on macOS,
-`Get-Clipboard | durumari-mcp secret put NAME --stdin` in PowerShell), and suggest
-clearing the clipboard. Or send them to the 비밀값 view.
+`Get-Clipboard | durumari-mcp secret put NAME --stdin` in PowerShell; add the token
+options above when it has an expiry), and suggest clearing the clipboard. Or send them
+to the 비밀값 view.
 
 ### B. "이 값으로 실행해 줘" / "환경변수로 넣어 줘"
 
 1. Confirm the secret name and the variable name.
 2. `durumari-mcp secret run --env VAR=NAME -- <command>`; repeat `--env` for more.
 3. The command's own output is shown as usual; never add `env`, `printenv` or `echo`.
+4. A first use by this command stops with `target_approval_required` and prints
+   `보안 화면에서 확인·승인해 주세요: <URL>` per waiting target (and opens it where a
+   browser can). Show the person the button with
+   `durumari_secret_status(target_ids=[...])` (the ids it prints); the card reads each
+   target's state back (승인됨 once approved). Stop until they approve on the secure
+   screen, then run the same command again; or run it with `--wait[=minutes]` (default
+   10) from the start, which continues by itself once a person approved and ends when
+   they deny or the time is up. Never approve for them.
 
 ### C. ".env 만들어 줘"
 
@@ -107,7 +131,14 @@ Write `.env.durumari` with references instead of values, then render it. Details
 
 ### D. "GitHub(Vercel, Cloudflare) 시크릿에 넣어 줘"
 
-Run the provider's stdin-reading command inside `secret run` so the value goes from
+A new key the person wants kept in Durumari and placed in GitHub: prefer
+`secret generate NAME ... --target github:OWNER/REPO@ENV`. Durumari makes the value,
+keeps it, and delivers it through the GitHub App the person installed; nobody copies it.
+Hand the person the `secure_url` and stop until they approve. For a leak, `secret rotate
+NAME --leaked` sends a new value to every target; retire the old one only after its users
+moved on (`secret retire NAME`).
+
+For an existing value or another provider, run the provider's stdin-reading command inside `secret run` so the value goes from
 Durumari to the provider without a terminal or file:
 [GitHub](references/providers/github.md), [Vercel](references/providers/vercel.md),
 [Cloudflare](references/providers/cloudflare.md).
@@ -142,6 +173,11 @@ provider too. Registering the Skill itself: durumari-share-skill.
 
 When a variable must be expanded by a shell, use `secret run --env TOKEN=NAME -- sh -c
 '<command using "$TOKEN">'` (PowerShell: `pwsh -c`). The value stays inside the child.
+
+In Claude Code and Codex the plugin's secret guard hook denies the left column before it
+runs and names the rewrite. Follow it; do not work around it. If it blocks a file that holds
+no values, ask the person to allow it in `.durumari/secret-guard.json` (never edit that file
+yourself). `durumari-mcp secret-guard --status` shows whether the guard is on.
 
 ## Absence is not proof
 

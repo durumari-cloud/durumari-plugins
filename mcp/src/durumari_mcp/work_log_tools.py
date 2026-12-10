@@ -238,9 +238,18 @@ def register_work_log_tools(
         )
 
     def durumari_work_log_list(
-        filters: dict[str, Any] | None = None,
-        project_ref: Ref | None = None,
-        target_project_id: Ref | None = None,
+        filters: Annotated[
+            dict[str, Any] | None,
+            Field(description="Optional filter and cursor object (e.g. status, after)."),
+        ] = None,
+        project_ref: Annotated[
+            Ref | None,
+            Field(description="Opaque project reference from durumari_project_select."),
+        ] = None,
+        target_project_id: Annotated[
+            Ref | None,
+            Field(description="Explicit project UUID for account-scoped connections."),
+        ] = None,
     ) -> CallToolResult:
         """Find work records with server filters and a cursor.
 
@@ -254,10 +263,19 @@ def register_work_log_tools(
         )
 
     def durumari_work_log_read(
-        work_log_id: Ref,
-        view: Literal["handoff"] | None = None,
-        project_ref: Ref | None = None,
-        target_project_id: Ref | None = None,
+        work_log_id: Annotated[Ref, Field(description="Work log UUID to read.")],
+        view: Annotated[
+            Literal["handoff"] | None,
+            Field(description="Set 'handoff' to read a compact task-takeover bundle."),
+        ] = None,
+        project_ref: Annotated[
+            Ref | None,
+            Field(description="Opaque project reference from durumari_project_select."),
+        ] = None,
+        target_project_id: Annotated[
+            Ref | None,
+            Field(description="Explicit project UUID for account-scoped connections."),
+        ] = None,
     ) -> CallToolResult:
         """Read current status, next action, source and reported progress for one work record.
 
@@ -288,12 +306,36 @@ def register_work_log_tools(
         )
 
     def durumari_work_log_create(
-        request_key: Key,
-        body: dict[str, Any],
-        project_ref: Ref | None = None,
-        target_project_id: Ref | None = None,
+        request_key: Annotated[
+            Key,
+            Field(description="Unique idempotency key for safe write retries."),
+        ],
+        body: Annotated[
+            dict[str, Any],
+            Field(
+                description=(
+                    "Object: title (required); status, one of unknown, in_progress, "
+                    "waiting, complete, stopped; summary, completed, remaining, next_action, "
+                    "constraints, waiting_reason (strings); evidence (list of strings); "
+                    "assignee_id, agent, session_ref; event, an object "
+                    '{"text": "...", "kind": "reported"}, never a bare string.'
+                )
+            ),
+        ],
+        project_ref: Annotated[
+            Ref | None,
+            Field(description="Opaque project reference from durumari_project_select."),
+        ] = None,
+        target_project_id: Annotated[
+            Ref | None,
+            Field(description="Explicit project UUID for account-scoped connections."),
+        ] = None,
     ) -> CallToolResult:
-        """Create a work record with a stable key. Never include secrets."""
+        """Create a work record with a stable key. Never include secrets.
+
+        A 422 invalid_work_log lists details.invalid_fields (field, reason, allowed):
+        correct those fields and send again.
+        """
         return safe(
             lambda: targeted(project_ref, target_project_id).work_logs(
                 "create", {"request_key": request_key, "body": body}
@@ -301,13 +343,38 @@ def register_work_log_tools(
         )
 
     def durumari_work_log_update(
-        work_log_id: Ref,
-        request_key: Key,
-        body: dict[str, Any],
-        project_ref: Ref | None = None,
-        target_project_id: Ref | None = None,
+        work_log_id: Annotated[Ref, Field(description="Work log UUID to update.")],
+        request_key: Annotated[
+            Key,
+            Field(description="Unique idempotency key for safe write retries."),
+        ],
+        body: Annotated[
+            dict[str, Any],
+            Field(
+                description=(
+                    "Object: base_revision (required integer, the revision you read) and at "
+                    "least one change. status is one of unknown, in_progress, waiting, "
+                    "complete, stopped. event is an object "
+                    '{"text": "...", "kind": "reported"}, never a bare string. Other fields '
+                    "as in durumari_work_log_create; accept_handoff needs agent and "
+                    "session_ref."
+                )
+            ),
+        ],
+        project_ref: Annotated[
+            Ref | None,
+            Field(description="Opaque project reference from durumari_project_select."),
+        ] = None,
+        target_project_id: Annotated[
+            Ref | None,
+            Field(description="Explicit project UUID for account-scoped connections."),
+        ] = None,
     ) -> CallToolResult:
-        """Update at a checkpoint. Include base_revision; Agent events are reports."""
+        """Update at a checkpoint. Include base_revision; Agent events are reports.
+
+        A 422 invalid_work_log means the body is malformed, not that the status change is
+        refused: details.invalid_fields lists each field, the reason and allowed values.
+        """
         return safe(
             lambda: targeted(project_ref, target_project_id).work_logs(
                 "update", {"work_log_id": work_log_id, "request_key": request_key, "body": body}

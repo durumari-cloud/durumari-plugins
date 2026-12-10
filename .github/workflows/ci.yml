@@ -79,15 +79,17 @@ jobs:
       - name: Only noreply, bot or opensource@durumari.cloud addresses
         # A public repository publishes every author and committer address. Only GitHub
         # noreply, GitHub itself and opensource@durumari.cloud are accepted; the log
-        # names offending commits, never the address.
+        # names offending commits, never the address. Pull requests: their commits.
+        # main pushes: the whole history, so a commit that a web merge made (which no
+        # pull request check saw) fails the next run as well. commit-emails.yml runs the
+        # same weekly. Before pushing: sh .github/scripts/commit-emails.sh install-hook
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          range="$HEAD"
-          if git cat-file -e "$BASE^{commit}" 2>/dev/null; then range="$BASE..$HEAD"; fi
-          bad=$(git log --format='%h %ae %ce' "$range" | awk '{ for (i = 2; i <= 3; i++) if ($i !~ /@users\.noreply\.github\.com$/ && $i != "noreply@github.com" && $i != "opensource@durumari.cloud") { print $1; break } }')
-          if [ -n "$bad" ]; then
-            echo "::error::Commit as opensource@durumari.cloud or a GitHub noreply address. Commits: $(echo $bad | tr '\n' ' ')"
-            exit 1
+          if [ "$EVENT" = pull_request ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            sh .github/scripts/commit-emails.sh range "$BASE..$HEAD"
+          else
+            sh .github/scripts/commit-emails.sh all
           fi

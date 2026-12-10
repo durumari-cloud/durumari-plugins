@@ -45,6 +45,14 @@ def test_each_feature_is_one_tool_and_only_given_arguments_are_sent():
     found, options, calls = tools()
     assert set(found) == TOOLS
     assert options["durumari_action_request_list"]["read"] is True
+    # Removing a channel binding, revoking a Mattermost command or an invitation is
+    # destructive; both reach outside systems (Mattermost, invitation mail).
+    for name in ("durumari_chat_channels", "durumari_member_manage"):
+        assert options[name]["destructive"] is True
+        assert options[name]["open_world"] is True
+    # Billing reads and propose only records a quote; nothing is charged or removed.
+    assert "destructive" not in options["durumari_billing"]
+    assert "open_world" not in options["durumari_billing"]
     found["durumari_member_manage"](
         action="invite", cloud_id=CLOUD, request_key="k-1",
         invitation={"email": "new@example.invalid"},

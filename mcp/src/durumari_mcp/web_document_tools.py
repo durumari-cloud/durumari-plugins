@@ -53,6 +53,7 @@ def register_web_document_tools(
             "favorite_status",
             "feed_checks",
             "cloud_feed",
+            "sharing",
         ],
         context_id: ContextId | None = None,
         by: Literal["task", "kind", "person"] | None = None,
@@ -81,7 +82,12 @@ def register_web_document_tools(
         revision. favorites (after, q, search_after, limit): your bookmarked documents.
         favorite_status (context_id). feed_checks (context_ids): your check of each
         document revision. cloud_feed (cloud_id, mode, after, limit; account connections
-        only, no space): the cloud's document feed.
+        only, no space): the cloud's document feed. sharing (context_id): who may see and
+        edit one document (whole space or listed people and groups), whether it is locked,
+        and your level; change it with durumari_action_request action=document.sharing
+        (target_id the document; params space_id, scope, locked, grants
+        [{principal_type, principal_id, level}], base_revision = this revision), which a
+        person approves on the web.
         """
         values = pick(
             context_id=context_id,

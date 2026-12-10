@@ -206,7 +206,8 @@ class AccountContextClient:
                 return value
             time.sleep(min(2, remaining))
 
-    def status(self) -> dict[str, Any]:
+    def status(self, known_policy_sha256: str | None = None) -> dict[str, Any]:
+        # Without a target there is no Policy index, so the known hash has nothing to match.
         try:
             value = AccountConnection.model_validate(
                 self.request("/api/v2/agent/account/connection")
@@ -318,6 +319,9 @@ class AccountContextClient:
     def resources(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
         if action == "begin":
             return self.request("/api/v2/agent/resource-interactions", body=body)
+        if action == "stage":
+            # An encrypted candidate bundle for the person's open import task (durumari#352).
+            return self.request("/api/v2/agent/resource-interactions/import-staged", body=body)
         if action != "status":
             raise AdapterError("invalid_resource_operation")
         wait = body.get("wait_seconds", 0)
@@ -347,10 +351,15 @@ class AccountContextClient:
     def operation(self, key: str) -> dict[str, Any]:
         raise AdapterError("project_selection_required")
 
-    def policies(self, after: int | None = None) -> dict[str, Any]:
+    def policies(
+        self, after: int | None = None, known_sha256: str | None = None
+    ) -> dict[str, Any]:
         raise AdapterError("project_selection_required")
 
     def secrets(self, suffix: str = "", **query: Any) -> dict[str, Any]:
+        raise AdapterError("project_selection_required")
+
+    def secret_target_links(self, target_ids: list[str]) -> dict[str, Any]:
         raise AdapterError("project_selection_required")
 
 
@@ -467,14 +476,14 @@ class AccountTargetView:
             raise AdapterError("invalid_context_receipt") from None
 
     def files(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
-        from durumari_mcp.file_upload import deliver, prepare
+        from durumari_mcp.file_upload import account_root, deliver, prepare
 
         return deliver(
             lambda payload: self._account.request(
                 "/api/v2/agent/file-uploads" + ("/status" if action == "status" else ""),
-                body={**payload, "project_ref": self._ref},
+                body={**payload, **self._target()},
             ),
-            prepare(body, action),
+            prepare(body, action, account_root() if "file_path" in body else None),
         )
 
     def document_types(self) -> dict[str, Any]:
@@ -605,11 +614,13 @@ class AccountTargetView:
                 return {"status": "unknown", "request_key": key}
             raise
 
-    def policies(self, after: int | None = None) -> dict[str, Any]:
+    def policies(
+        self, after: int | None = None, known_sha256: str | None = None
+    ) -> dict[str, Any]:
         # The hook keeps the cursor-based history; the tool result omits repeated events.
-        return self.read("/policies", after=after, recent="0")
+        return self.read("/policies", after=after, recent="0", known_sha256=known_sha256)
 
-    def status(self) -> dict[str, Any]:
+    def status(self, known_policy_sha256: str | None = None) -> dict[str, Any]:
         """What a folder's session start hook shows, for a hook-free account (650)."""
         project_id = self._resolve()
         value = self._account.status()
@@ -618,7 +629,7 @@ class AccountTargetView:
         session = queue.pending_status(self._account.session)
         try:
             # Policy index lines, work logs and open review requests for this project.
-            notices: dict[str, Any] | str = self.policies()
+            notices: dict[str, Any] | str = self.policies(known_sha256=known_policy_sha256)
         except (AdapterError, ContextFailure):
             notices = "unavailable"
         return {
@@ -630,6 +641,17 @@ class AccountTargetView:
             or session.recovery_required,
             "policy_index": notices,
         }
+
+    def secret_target_links(self, target_ids: list[str]) -> dict[str, Any]:
+        # Secure-screen links for first-use targets the local CLI reported waiting (#467),
+        # with each one's state read back from this computer's CLI device (#468).
+        from durumari_mcp.secret_use import local_target_reader, target_approval_card
+
+        project_id = self._resolve()
+        origin = self._account.profile.gateway_origin
+        return target_approval_card(
+            origin, project_id, target_ids, local_target_reader(origin, project_id)
+        )
 
     def secrets(self, suffix: str = "", **query: Any) -> dict[str, Any]:
         if not re.fullmatch(r"(?:/[a-f0-9-]{36}|/operations/[a-f0-9-]{36})?", suffix):

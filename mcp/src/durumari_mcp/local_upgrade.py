@@ -37,6 +37,8 @@ BACKUP_FOLDERS = (
     ".gemini",
     ".durumari",
     ".opencode/skills/durumari-context",
+    ".grok",
+    ".grok/skills/durumari-context",
 )
 LISTED_BACKUPS = 20
 

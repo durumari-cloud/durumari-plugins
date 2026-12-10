@@ -1,0 +1,24 @@
+# Weekly whole-history check of commit addresses: catches a commit that reached main
+# without a push run seeing it (see the commit emails step of ci.yml).
+name: commit-emails
+
+on:
+  schedule:
+    - cron: '41 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  history:
+    name: commit emails (history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Only noreply, bot or opensource@durumari.cloud addresses
+        run: sh .github/scripts/commit-emails.sh all

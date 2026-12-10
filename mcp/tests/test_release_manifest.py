@@ -375,4 +375,6 @@ def test_every_shipped_skill_file_is_selected_and_catalog_valid():
     # Older manifest-less archives keep their five-skill layout.
     assert allowed_member("plugins/durumari-agent/skills/context/SKILL.md")
     assert allowed_member("plugins/durumari-agent/skills/durumari-work-logs/SKILL.md")
+    assert allowed_member("plugins/durumari-agent/skills/durumari-app-map/SKILL.md")
+    assert allowed_member("plugins/durumari-agent/skills/durumari-app-map/references/format.md")
     assert not allowed_member("plugins/durumari-agent/skills/durumari-context/notes.txt")

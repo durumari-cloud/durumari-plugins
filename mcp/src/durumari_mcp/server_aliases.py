@@ -62,25 +62,35 @@ def fetch_app_origin(origin: str) -> str | None:
 
 
 def _lookup(origin: str) -> str | None:
-    """Ask the hosts in a daemon thread so DNS and slow hosts share one deadline."""
+    """Ask both hosts of the pair at once; the first answer inside the pair wins.
+
+    Each host gets its own daemon thread under one deadline, DNS included. Asking one
+    after the other let a host that never answers (a dropped route, a retired name)
+    spend the whole deadline before its pair was asked (Context 345b09a7).
+    """
     key = identity(origin)
+    pair = (key, MOVED[key])
+    hosts = tuple(dict.fromkeys((origin, *pair)))
+    settled = threading.Condition()
     found: list[str] = []
+    finished: list[str] = []
 
-    def run() -> None:
-        # Ask the stored host first, then its pair, so either side being down still answers.
-        for host in dict.fromkeys((origin, key, MOVED[key])):
-            try:
-                app = fetch_app_origin(host)
-            except Exception:
-                continue
-            if app is not None and app in (key, MOVED[key]):
+    def ask(host: str) -> None:
+        try:
+            app = fetch_app_origin(host)
+        except Exception:
+            app = None
+        with settled:
+            if app is not None and app in pair:
                 found.append(app)
-                return
+            finished.append(host)
+            settled.notify_all()
 
-    worker = threading.Thread(target=run, name="durumari-host-lookup", daemon=True)
-    worker.start()
-    worker.join(ANNOUNCEMENT_TIMEOUT)
-    return found[0] if found else None
+    for host in hosts:
+        threading.Thread(target=ask, args=(host,), name="durumari-host-lookup", daemon=True).start()
+    with settled:
+        settled.wait_for(lambda: found or len(finished) == len(hosts), ANNOUNCEMENT_TIMEOUT)
+        return found[0] if found else None
 
 
 def announced(origin: str) -> str:

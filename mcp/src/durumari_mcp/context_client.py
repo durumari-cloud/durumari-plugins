@@ -24,6 +24,48 @@ WARNING_CODE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 ISSUE_TAG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$")
 
 
+# changed_value_elsewhere (server: cloud_context/lingering.py): a value the revision
+# replaced that other documents still state. The same bounds as the server's.
+LINGERING_CODE = "changed_value_elsewhere"
+LINGERING_MESSAGE = 500
+LINGERING_VALUES = 4
+LINGERING_DOCUMENTS = 5
+CONTEXT_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+
+
+def _lingering_values(value: Any) -> list[dict[str, Any]]:
+    """Each changed value with its count and the first documents to look at; bounded."""
+    found: list[dict[str, Any]] = []
+    for item in value[:LINGERING_VALUES] if isinstance(value, list) else []:
+        if not isinstance(item, dict):
+            continue
+        name, count, documents = item.get("value"), item.get("count"), item.get("documents")
+        if not isinstance(name, str) or not name or type(count) is not int or count < 1:
+            continue
+        kept = []
+        for document in documents[:LINGERING_DOCUMENTS] if isinstance(documents, list) else []:
+            if not isinstance(document, dict):
+                continue
+            identifier, title = document.get("context_id"), document.get("title")
+            revision = document.get("revision")
+            if (
+                not isinstance(identifier, str)
+                or not CONTEXT_ID.fullmatch(identifier)
+                or type(revision) is not int
+            ):
+                continue
+            kept.append(
+                {
+                    "context_id": identifier,
+                    "title": title[:200] if isinstance(title, str) else "",
+                    "revision": revision,
+                    "in_summary": document.get("in_summary") is True,
+                }
+            )
+        found.append({"value": name[:200], "count": count, "documents": kept})
+    return found
+
+
 def _writing_help(value: Any, keep: Any) -> list[Any] | None:
     # Optional help never makes a stored write look failed: malformed entries are dropped.
     if not isinstance(value, list):
@@ -41,7 +83,25 @@ class Receipt(BaseModel):
     replayed: StrictBool
     # Writing-rule help from newer servers; absent from older servers.
     added_tags: list[str] | None = None
-    warnings: list[dict[str, str]] | None = None
+    warnings: list[dict[str, Any]] | None = None
+    # The cloud and space the write landed in, named for result cards; absent from older
+    # servers. A malformed value is dropped, never a reason to call a stored write failed.
+    place: dict[str, dict[str, str]] | None = None
+
+    @field_validator("place", mode="before")
+    @classmethod
+    def _place(cls, value: Any) -> dict[str, dict[str, str]] | None:
+        if not isinstance(value, dict):
+            return None
+        kept: dict[str, dict[str, str]] = {}
+        for part in ("cloud", "space"):
+            entry = value.get(part)
+            if not isinstance(entry, dict):
+                continue
+            ident, name = entry.get("id"), entry.get("name")
+            if isinstance(ident, str) and 0 < len(ident) <= 128 and isinstance(name, str):
+                kept[part] = {"id": ident, "name": name.strip()[:100]}
+        return kept or None
 
     @field_validator("added_tags", mode="before")
     @classmethod
@@ -53,12 +113,23 @@ class Receipt(BaseModel):
     @field_validator("warnings", mode="before")
     @classmethod
     def _warnings(cls, value: Any) -> list[Any] | None:
-        def keep(entry: Any) -> dict[str, str] | None:
+        def keep(entry: Any) -> dict[str, Any] | None:
             if not isinstance(entry, dict):
                 return None
             code, message = entry.get("code"), entry.get("message")
             if not isinstance(code, str) or not WARNING_CODE.fullmatch(code):
                 return None
+            if code == LINGERING_CODE:
+                # The documents are the point of this warning (#518): without their ids
+                # the Agent that revised a value cannot go and fix the others.
+                kept: dict[str, Any] = {
+                    "code": code,
+                    "message": message[:LINGERING_MESSAGE] if isinstance(message, str) else "",
+                }
+                values = _lingering_values(entry.get("values"))
+                if values:
+                    kept["values"] = values
+                return kept
             return {"code": code, "message": message[:300] if isinstance(message, str) else ""}
 
         return _writing_help(value, keep)
@@ -123,7 +194,7 @@ class ContextClient:
                 payload,
                 method="POST",
             ),
-            prepare(body, action),
+            prepare(body, action, Path(self.gateway.profile.workspace)),
         )
 
     def secrets(self, suffix: str = "", **query: Any) -> dict[str, Any]:
@@ -133,6 +204,15 @@ class ContextClient:
         if parameters:
             path += "?" + urlencode(parameters)
         return self.gateway.context_request(path)
+
+    def secret_target_links(self, target_ids: list[str]) -> dict[str, Any]:
+        # Secure-screen links for first-use targets the local CLI reported waiting (#467),
+        # with each one's state read back: the CLI device's, then this connection's (#468).
+        from durumari_mcp.secret_use import local_target_reader, target_approval_card
+
+        profile = self.gateway.profile
+        read = local_target_reader(profile.gateway_origin, profile.project_id, self.gateway)
+        return target_approval_card(profile.gateway_origin, profile.project_id, target_ids, read)
 
     def proposals(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
         from durumari_mcp.proposal_tools import ACTIONS
@@ -245,9 +325,11 @@ class ContextClient:
             "next_action": "update_durumari_then_retry_same_request",
         }
 
-    def policies(self, after: int | None = None) -> dict[str, Any]:
+    def policies(
+        self, after: int | None = None, known_sha256: str | None = None
+    ) -> dict[str, Any]:
         # The hook keeps the cursor-based history; the tool result omits repeated events.
-        return self.read("/policies", after=after, recent="0")
+        return self.read("/policies", after=after, recent="0", known_sha256=known_sha256)
 
     def operation(self, key: str) -> dict[str, Any]:
         if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", key):
@@ -261,7 +343,8 @@ class ContextClient:
                 return {"status": "unknown", "request_key": key}
             raise
 
-    def status(self) -> dict[str, Any]:
+    def status(self, known_policy_sha256: str | None = None) -> dict[str, Any]:
+        # A bound folder gets its Policy index from the session hook, not from status.
         value = self.gateway.context_request("/api/v2/agent/connection")
         if (
             value.get("id"),

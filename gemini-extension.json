@@ -1,6 +1,6 @@
 {
   "name": "durumari",
-  "version": "0.4.106",
+  "version": "0.4.154",
   "description": "Cloud Context for authorized projects over standard MCP and CLI.",
   "mcpServers": {
     "durumari": {

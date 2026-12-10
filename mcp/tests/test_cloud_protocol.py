@@ -42,6 +42,7 @@ async def test_sdk_connection_delivers_the_current_read_contract(account):
         operations.targeted = lambda project_ref: operations
     async with Client(create_context_server(operations)) as client:
         assert "read the current sections in this turn" in client.instructions
+        assert "an unchanged answer to known_sha256 counts" in client.instructions
         assert "never substitute stale values" in client.instructions
         assert "withhold dependent conclusions and actions" in client.instructions
         assert "installed hooks alone do not prove enforcement" in client.instructions
@@ -203,13 +204,39 @@ async def test_revise_tool_passes_appends_and_shrink_confirmation_through():
         )
         assert not done.is_error
         assert operations.writes[-1][2] == {"base_revision": 3, **shrink}
+        # Column values make no revision: alone or with appends they need none either
+        # (durumari#274).
+        values = {"properties": {"상태": "검토"}}
+        for changes in (values, {**appends, "properties": {"상태": None}}):
+            done = await client.call_tool(
+                "durumari_context_revise",
+                {"context_id": "context", "request_key": "values", "changes": changes},
+            )
+            assert not done.is_error and operations.writes[-1][2] == changes
         count = len(operations.writes)
-        for changes in (shrink, {**appends, "title": "t"}):
+        for changes in (
+            shrink,
+            {**appends, "title": "t"},
+            {"properties": {"상태": "검토"}, "type": "명세"},
+            {"allow_shrink": ["section"]},
+        ):
             refused = await client.call_tool(
                 "durumari_context_revise",
                 {"context_id": "context", "request_key": "no-base", "changes": changes},
             )
             assert refused.is_error
+            error = json.loads(refused.content[0].text)["error"]
+            assert error["code"] == "invalid_context_patch"
+            assert error["details"]["next_action"] == "include_base_revision"
+            assert error["details"]["without_base_revision"] == ["section_appends", "properties"]
+            assert "durumari_context_read" in error["details"]["next_step"]
+        unknown = await client.call_tool(
+            "durumari_context_revise",
+            {"context_id": "context", "base_revision": 1, "request_key": "u", "changes": {"x": 1}},
+        )
+        details = json.loads(unknown.content[0].text)["error"]["details"]
+        assert details["next_action"] == "use_allowed_change_fields"
+        assert "properties" in details["allowed_fields"] and "x" not in details["allowed_fields"]
         assert len(operations.writes) == count
 
 
@@ -620,7 +647,9 @@ async def test_tools_list_uses_the_connected_persons_language_with_english_fallb
             "locales": {"ko": {"title": "Context 검색", "description": "한국어 설명."}},
         },
         "durumari_context_read": {
-            "title": "Read Context", "description": "Read.", "enabled": True,
+            "title": "Read Context",
+            "description": "Read.",
+            "enabled": True,
         },
     }
     server = create_context_server(SyntheticOperations(), tool_catalog=lambda: catalog)
@@ -640,7 +669,8 @@ async def test_tools_list_uses_the_connected_persons_language_with_english_fallb
     assert korean["durumari_context_read"] == ("Read Context", "Read.")
     for language in ("en", "ja", None):
         assert (await listed(language))["durumari_context_search"] == (
-            "Search Context", "English description.",
+            "Search Context",
+            "English description.",
         )
     catalog["durumari_context_search"]["locales"] = {"ko": {"title": "제목만"}}
     assert (await listed("ko"))["durumari_context_search"][0] == "Search Context"
@@ -657,7 +687,8 @@ APPENDED_CHARS = 200
 REQUIRED_RULES = (
     "call durumari_project_status",
     "after resume or compaction",
-    "Read and follow each Policy whose when-line matches the work",
+    # #561: only a Policy a space manager approved is a rule to follow.
+    "Read and follow each approved Policy whose when-line matches the work",
     "a cut line (…) may match",
     "durumari_policy_index(after=next_after)",
     "Ask the user on conflict",
@@ -707,3 +738,76 @@ async def test_policy_index_tool_passes_the_cursor_and_names_it():
         assert (await client.call_tool("durumari_policy_index", {"after": -1})).is_error
     assert operations.seen == [None, 0, 9]
     assert "after=next_after" in tools["durumari_policy_index"].description
+
+
+@pytest.mark.anyio
+async def test_known_values_reach_the_server_and_older_backends_are_called_as_before():
+    """A condition is passed only when given (#307): backends without it keep working."""
+    sha = "a" * 64
+
+    class Conditional(SyntheticOperations):
+        def __init__(self):
+            super().__init__()
+            self.reads, self.indexes, self.statuses = [], [], []
+
+        def read(self, suffix="", **query):
+            self.reads.append((suffix, query))
+            return {"id": "context", "revision": 3, "unchanged": True, "sha256": sha}
+
+        def policies(self, after=None, known_sha256=None):
+            self.indexes.append((after, known_sha256))
+            return {"unchanged": True, "sha256": sha, "total": 2}
+
+        def status(self, known_policy_sha256=None):
+            self.statuses.append(known_policy_sha256)
+            return {"state": "active", "policy_index": {"unchanged": True, "sha256": sha}}
+
+    operations = Conditional()
+    async with Client(create_context_server(operations)) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        read = await client.call_tool(
+            "durumari_context_read",
+            {"context_id": "context", "known_sha256": sha, "known_revision": 3},
+        )
+        assert json.loads(read.content[0].text)["unchanged"] is True
+        await client.call_tool("durumari_policy_index", {"known_sha256": sha})
+        await client.call_tool("durumari_project_status", {"known_policy_sha256": sha})
+        # A condition names the first document or outline page; nothing is sent otherwise.
+        for arguments in (
+            {"view": "provenance", "known_revision": 3},
+            {"view": "attachments", "known_sha256": sha},
+            {"after": "cursor", "known_sha256": sha},
+        ):
+            refused = await client.call_tool(
+                "durumari_context_read", {"context_id": "context", **arguments}
+            )
+            assert refused.is_error
+            assert json.loads(refused.content[0].text)["error"]["code"] == (
+                "invalid_reference_selection"
+            )
+        assert (
+            await client.call_tool(
+                "durumari_context_read", {"context_id": "context", "known_sha256": "abc"}
+            )
+        ).is_error
+    assert [query for _, query in operations.reads] == [
+        {
+            "section_id": None,
+            "revision": None,
+            "after": "",
+            "budget_tokens": 2000,
+            "view": "document",
+            "known_sha256": sha,
+            "known_revision": 3,
+        }
+    ]
+    assert operations.indexes == [(None, sha)] and operations.statuses == [sha]
+    assert "unchanged" in tools["durumari_context_read"].description
+    assert "known_sha256" in tools["durumari_policy_index"].description
+
+    # A backend written before the condition existed is still called without it.
+    older = SyntheticOperations()
+    older.policies = lambda after=None: {"items": [], "total": 0, "truncated": False}
+    async with Client(create_context_server(older)) as client:
+        assert not (await client.call_tool("durumari_policy_index", {})).is_error
+        assert not (await client.call_tool("durumari_project_status", {})).is_error

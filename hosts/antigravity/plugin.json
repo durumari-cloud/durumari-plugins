@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "durumari",
   "displayName": "Durumari",
-  "version": "0.4.106",
+  "version": "0.4.154",
   "description": "Search, read, and save shared project Context, decisions, and work records over Durumari Cloud MCP.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

@@ -98,9 +98,36 @@ def register_my_work(
     from durumari_mcp.cloud_protocol import Reference, safe
 
     def durumari_my_work(
-        after_project: Reference | None = None,
-        updated_days: Annotated[int, Field(ge=1, le=365, strict=True)] = 30,
-        limit_per_space: Annotated[int, Field(ge=1, le=10, strict=True)] = 5,
+        after_project: Annotated[
+            Reference | None,
+            Field(description="Pagination cursor from next_project_after."),
+        ] = None,
+        updated_days: Annotated[
+            int,
+            Field(
+                ge=1,
+                le=365,
+                strict=True,
+                description="Lookback window in days for open work logs.",
+            ),
+        ] = 30,
+        limit_per_space: Annotated[
+            int,
+            Field(ge=1, le=10, strict=True, description="Maximum items returned per space."),
+        ] = 5,
+        cloud_id: Annotated[
+            Reference | None,
+            Field(description="Only this cloud's spaces (cloud_id from the space list)."),
+        ] = None,
+        scope: Annotated[
+            Literal["mine", "team"],
+            Field(
+                description=(
+                    "mine: this person's open work. team (needs cloud_id): the cloud's "
+                    "team status board, everyone's in-progress work logs."
+                )
+            ),
+        ] = "mine",
     ) -> CallToolResult:
         """List this person's open work across every space the account may read.
 
@@ -110,6 +137,9 @@ def register_my_work(
         needing their action. Spaces with nothing open are left out. Follow
         next_project_after for more spaces; omitted lists kinds this connection cannot
         read. Read a work log with target_project_id=project_id before acting on it.
+        For "what is the team working on?" pass cloud_id and scope=team: every
+        in-progress work log in that cloud's readable spaces, with its assignee, last
+        saver and Agent.
         """
         body: dict[str, Any] = {
             "updated_days": updated_days,
@@ -117,6 +147,10 @@ def register_my_work(
         }
         if after_project is not None:
             body["after_project"] = after_project
+        if cloud_id is not None:
+            body["cloud_id"] = cloud_id
+        if scope != "mine":
+            body["scope"] = scope
         return safe(lambda: my_work(body))
 
     register_tool(

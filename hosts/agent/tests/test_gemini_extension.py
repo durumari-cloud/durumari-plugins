@@ -8,6 +8,7 @@ from agent_layout import PLUGIN
 from agent_layout import SKILLS as SKILLS_DIR
 
 SKILLS = {
+    "durumari-app-map",
     "durumari-connect",
     "durumari-context",
     "durumari-secrets",

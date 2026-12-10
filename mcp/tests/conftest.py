@@ -1,10 +1,32 @@
 """Tests never write backups into the real user data folder."""
 
 import os
+import sys
 
 import pytest
 
 from durumari_mcp import local_upgrade
+
+
+def _home_is_redirected() -> bool:
+    """On macOS a HOME other than the account's has no login keychain to write to."""
+    if sys.platform != "darwin":
+        return False
+    import pwd
+
+    real = pwd.getpwuid(os.getuid()).pw_dir
+    return os.path.realpath(os.environ.get("HOME", real)) != os.path.realpath(real)
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    # Several tests save profiles to the real OS store by design (there is no fallback).
+    # With HOME redirected, macOS answers each of them with a keychain-reset dialog on the
+    # person's screen, so stop before any test runs. Linux and Windows are unaffected.
+    if _home_is_redirected():
+        pytest.exit(
+            "HOME을 바꾸면 macOS 키체인 재설정 팝업이 뜹니다. 실제 HOME으로 실행하세요",
+            returncode=2,
+        )
 
 # Git exports GIT_DIR (and GIT_INDEX_FILE, ...) into hooks. A run started inside a hook
 # would send a temp repository's `git init`/`git config` to the invoking repository.

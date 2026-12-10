@@ -21,6 +21,7 @@ def release(monkeypatch, tmp_path, *, on_path, cursor=False, tty=False):
         releases.shutil, "which", lambda name: name if name in {"uv", *on_path} else None
     )
     monkeypatch.setattr(releases, "cursor_present", lambda: cursor)
+    monkeypatch.setattr(releases, "grok_present", lambda: "grok" in on_path)
     monkeypatch.setattr(releases.sys.stdin, "isatty", lambda: tty, raising=False)
     monkeypatch.setattr(
         releases,
@@ -47,6 +48,23 @@ def test_install_without_client_sets_up_every_agent_found(monkeypatch, tmp_path)
     assert result["clients"] == ["claude", "codex", "cursor"]
     assert installed == ["claude", "codex", "cursor"]
     assert releases.load_state(tmp_path / "releases")["clients"] == ["claude", "codex", "cursor"]
+
+
+def test_install_sets_up_grok_build_only_when_grok_is_found(monkeypatch, tmp_path):
+    installed = release(monkeypatch, tmp_path, on_path={"claude", "grok"})
+    assert run()["clients"] == ["claude", "grok"]
+    assert installed == ["claude", "grok"]
+    assert releases.load_state(tmp_path / "releases")["clients"] == ["claude", "grok"]
+    installed = release(monkeypatch, tmp_path / "other", on_path={"claude"})
+    assert run()["clients"] == ["claude"]
+    assert installed == ["claude"]
+
+
+def test_install_with_client_grok_needs_no_host_command(monkeypatch, tmp_path):
+    # The plugin is copied into ~/.grok/plugins; only uv must be found.
+    installed = release(monkeypatch, tmp_path, on_path=set())
+    assert run(client="grok")["clients"] == ["grok"]
+    assert installed == ["grok"]
 
 
 def test_install_with_client_sets_up_only_that_agent(monkeypatch, tmp_path):
