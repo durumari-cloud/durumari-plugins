@@ -159,6 +159,10 @@ async def test_card_does_not_change_the_original_text_receipt_or_write_twice():
         assert len(operations.writes) == 1
         assert result.meta["activity"]["request_key"] == "one-write"
         assert "Only original text" not in str(result.meta)
+        # A hosted server never reads the write back inside the write request: that read
+        # broke the write's database budget on dev (#501). The card reads it itself there.
+        assert "document" not in result.meta["domain"]
+        assert "document_error" not in result.meta["domain"]
 
 
 @pytest.mark.anyio
@@ -479,6 +483,30 @@ def test_secret_status_card_names_every_server_operation_state():
     }
 
 
+def test_waiting_target_card_only_opens_the_secure_screen():
+    # #467: a first use by `secret run` shows one "보안 화면 열기" per waiting target.
+    from durumari_mcp.activity_ui import scrub_secret_values
+
+    card = {
+        "kind": "target_approval",
+        "state": "approval_required",
+        "count": 1,
+        "items": [{"id": "t", "state": "approval_required", "secure_url": "https://x/y"}],
+        "value": "leak",
+    }
+    assert scrub_secret_values(card) == {key: card[key] for key in card if key != "value"}
+    script = (Path(__file__).parents[1] / "src" / "durumari_mcp" / "activity_secrets.js").read_text(
+        encoding="utf-8"
+    )
+    assert "source.kind==='target_approval')return targetCard(source,meta)" in script
+    assert "button(c,'보안 화면 열기',()=>open(item.secure_url))" in script
+    # #468: back from the secure screen the card reads each target's state again and
+    # shows 승인됨/거절됨; it has no button that decides.
+    assert "dataTool('durumari_secret_status',{...args,target_ids:ids})" in script
+    assert "approved:['승인됨'" in script and "denied:['거절됨'" in script
+    assert "/decision" not in script
+
+
 def test_secret_card_reads_state_again_after_the_secure_screen():
     # returning from the secure screen re-reads names and states only.
     script = (Path(__file__).parents[1] / "src" / "durumari_mcp" / "activity_secrets.js").read_text(
@@ -495,7 +523,7 @@ def test_widget_dark_palette_and_spacing_come_from_figma_tokens():
     root = Path(__file__).parents[1] / "src" / "durumari_mcp"
     tokens = (root / "activity_assets" / "tokens.css").read_text(encoding="utf-8")
     dark = tokens.split(':root[data-theme="dark"]', 1)[1]
-    assert "--surface: #161b22;" in dark and "--info-surface: #121d33;" in dark
+    assert "--surface: #161b22;" in dark and "--info-surface: #16284a;" in dark
     assert "--border-subtle: #0e1116;" not in dark and "--surface-app: #0e1116;" in dark
     domains = (root / "activity_domains.js").read_text(encoding="utf-8")
     # UI v3: the shared surfaces live in widget.css; the domain views keep spacing on tokens.
@@ -503,3 +531,176 @@ def test_widget_dark_palette_and_spacing_come_from_figma_tokens():
     assert "gap:16px" not in domains and "gap:12px" not in domains
     widget = (root / "activity_assets" / "widget.css").read_text(encoding="utf-8")
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", widget), "hard-coded colour in widget.css"
+
+
+def test_stored_write_card_names_its_document_and_account_target():
+    """Issue 1167: the result card names the saved document before any read, and its
+    follow-up reads keep the account connection's target_project_id."""
+    from durumari_mcp.activity_ui import decorate_tool
+
+    receipt = {"status": "stored", "project_id": "p", "context_id": "c", "revision": 1}
+
+    def save(**_: object) -> CallToolResult:
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps(receipt))])
+
+    tool = SimpleNamespace(name="durumari_context_save", fn=save, meta=None)
+    decorate_tool(tool)
+    domain = tool.fn(title="  배포 순서 합의 ", body="b", target_project_id="p" * 8).meta["domain"]
+    assert domain == {
+        "tool": "durumari_context_save",
+        "target_project_id": "p" * 8,
+        "title": "배포 순서 합의",
+    }
+
+    def revise(**_: object) -> CallToolResult:
+        return CallToolResult(
+            content=[TextContent(type="text", text=json.dumps({**receipt, "revision": 2}))]
+        )
+
+    patched = SimpleNamespace(name="durumari_context_revise", fn=revise, meta=None)
+    decorate_tool(patched)
+    renamed = patched.fn(context_id="c", base_revision=1, changes={"title": "새 제목"})
+    assert renamed.meta["domain"]["title"] == "새 제목"
+    untitled = patched.fn(context_id="c", base_revision=1, changes={"body": "x"})
+    assert "title" not in untitled.meta["domain"]
+
+    def unknown(**_: object) -> CallToolResult:
+        return CallToolResult(
+            content=[TextContent(type="text", text=json.dumps({"error": {"code": "x"}}))]
+        )
+
+    failed = SimpleNamespace(name="durumari_context_save", fn=unknown, meta=None)
+    decorate_tool(failed)
+    # An unconfirmed write never names a title as if it were saved.
+    assert "title" not in failed.fn(title="t", body="b").meta["domain"]
+
+
+def test_stored_write_card_carries_the_saved_text_without_a_host_call():
+    """2026-12-07: Claude Code's folder connection did not pass the card's own read on,
+    so the card showed only an error. The connection reads the saved revision right after
+    the write, with the write's own target, and sends it in the view metadata."""
+    from durumari_mcp.activity_ui import decorate_tool
+
+    receipt = {"status": "stored", "project_id": "p", "context_id": "c", "revision": 3}
+    reads: list[dict[str, object]] = []
+
+    def read(**arguments: object) -> CallToolResult:
+        reads.append(arguments)
+        body = {
+            "id": "c",
+            "project_id": "p",
+            "revision": 3,
+            "title": "정민호 할 일",
+            "sections": [{"id": "s", "title": "현재", "text": "본문", "sha256": "x"}],
+            "truncated": True,
+            "neighbors": [{"id": "other"}],
+        }
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps(body))])
+
+    reader = SimpleNamespace(name="durumari_context_read", fn=read, meta=None)
+
+    def revise(**_: object) -> CallToolResult:
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps(receipt))])
+
+    tool = SimpleNamespace(name="durumari_context_revise", fn=revise, meta=None)
+    decorate_tool(tool, lambda name: reader if name == reader.name else None)
+    domain = tool.fn(context_id="c", changes={"body": "x"}, target_project_id="p").meta["domain"]
+    assert reads == [
+        {
+            "context_id": "c",
+            "revision": 3,
+            "view": "document",
+            "budget_tokens": 4000,
+            "target_project_id": "p",
+        }
+    ]
+    assert domain["document"] == {
+        "id": "c",
+        "project_id": "p",
+        "revision": 3,
+        "title": "정민호 할 일",
+        "sections": [{"id": "s", "title": "현재", "text": "본문"}],
+        "truncated": True,
+    }
+    # The model's own result is the receipt alone.
+    assert "본문" not in tool.fn(context_id="c", changes={}).content[0].text
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        ({"error": {"code": "client_update_required"}}, "client_update_required"),
+        ({"error": {"code": "Not A Code <b>"}}, "document_read_failed"),
+        ({"id": "c", "project_id": "p", "revision": 2, "sections": []}, "receipt_mismatch"),
+        (None, "document_read_failed"),
+    ],
+)
+def test_saved_text_that_cannot_be_read_names_the_reason_and_keeps_the_receipt(answer, code):
+    from durumari_mcp.activity_ui import decorate_tool
+
+    receipt = {"status": "stored", "project_id": "p", "context_id": "c", "revision": 3}
+
+    def read(**_: object) -> CallToolResult:
+        if answer is None:
+            raise RuntimeError("offline")
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps(answer))])
+
+    reader = SimpleNamespace(name="durumari_context_read", fn=read, meta=None)
+    tool = SimpleNamespace(
+        name="durumari_context_save",
+        fn=lambda **_: CallToolResult(
+            content=[TextContent(type="text", text=json.dumps(receipt))]
+        ),
+        meta=None,
+    )
+    decorate_tool(tool, lambda name: reader)
+    result = tool.fn(title="t", body="b")
+    assert json.loads(result.content[0].text) == receipt
+    assert result.meta["domain"]["document_error"] == code
+    assert "document" not in result.meta["domain"]
+
+
+def test_delete_and_unconfirmed_writes_never_read_back():
+    from durumari_mcp.activity_ui import decorate_tool
+
+    reads: list[object] = []
+    reader = SimpleNamespace(
+        name="durumari_context_read", fn=lambda **a: reads.append(a), meta=None
+    )
+    deleted = {"status": "stored", "project_id": "p", "context_id": "c", "revision": 4}
+    for name, value, arguments in [
+        ("durumari_context_version", deleted, {"action": "delete", "context_id": "c"}),
+        ("durumari_context_save", {"status": "pending", "request_key": "k"}, {"title": "t"}),
+    ]:
+        tool = SimpleNamespace(
+            name=name,
+            fn=lambda value=value, **_: CallToolResult(
+                content=[TextContent(type="text", text=json.dumps(value))]
+            ),
+            meta=None,
+        )
+        decorate_tool(tool, lambda _: reader)
+        domain = tool.fn(**arguments).meta["domain"]
+        assert "document" not in domain and "document_error" not in domain
+    assert reads == []
+
+
+def test_receipt_keeps_only_a_well_formed_place():
+    from durumari_mcp.context_client import Receipt
+
+    base = {
+        "status": "stored",
+        "project_id": "p",
+        "context_id": "c",
+        "revision": 1,
+        "request_key": "k",
+        "replayed": False,
+    }
+    place = {"cloud": {"id": "w", "name": " 두루마리 "}, "space": {"id": "p", "name": "Durumari"}}
+    assert Receipt.model_validate({**base, "place": place}).model_dump(exclude_none=True)[
+        "place"
+    ] == {"cloud": {"id": "w", "name": "두루마리"}, "space": {"id": "p", "name": "Durumari"}}
+    assert "place" not in Receipt.model_validate(
+        {**base, "place": {"cloud": {"id": 3}, "space": "x"}}
+    ).model_dump(exclude_none=True)
+    assert "place" not in Receipt.model_validate(base).model_dump(exclude_none=True)

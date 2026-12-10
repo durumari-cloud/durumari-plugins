@@ -75,3 +75,27 @@ def test_document_types_read_the_resolved_space_with_the_callers_own_target(tmp_
     assert kwargs["project_ref"] == REF_A and "target_project_id" not in kwargs
     with pytest.raises(AdapterError, match="project_selection_required"):
         account.document_types()
+
+
+def test_file_uploads_carry_the_explicit_target_not_a_conversation_ref(tmp_path, store):
+    class Uploads(DirectTransport):
+        def request(self, path, **kwargs):
+            if path.startswith("/api/v2/agent/file-uploads"):
+                self.calls.append((path, kwargs))
+                return {"status": "stored", "request_key": kwargs["body"]["request_key"]}
+            return super().request(path, **kwargs)
+
+    transport = Uploads()
+    account = client(tmp_path, store, transport)
+    upload = {"request_key": "pdf-1", "filename": "report.pdf", "data_base64": "JVBERg=="}
+    account.direct_target(PROJECT_A).files("upload", upload)
+    path, kwargs = transport.calls[-1]
+    assert path == "/api/v2/agent/file-uploads"
+    assert kwargs["body"]["target_project_id"] == PROJECT_A
+    assert "project_ref" not in kwargs["body"]
+    account.direct_target(PROJECT_A).files("status", {"request_key": "pdf-1"})
+    path, kwargs = transport.calls[-1]
+    assert path == "/api/v2/agent/file-uploads/status"
+    assert kwargs["body"]["target_project_id"] == PROJECT_A
+    account.targeted(REF_A).files("status", {"request_key": "pdf-1"})
+    assert transport.calls[-1][1]["body"]["project_ref"] == REF_A

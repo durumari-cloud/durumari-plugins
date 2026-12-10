@@ -4,6 +4,7 @@
 # connects a folder: after it, the person asks their Agent "두루마리 연결해 줘".
 #   curl -fsSL __DURUMARI_ORIGIN__/downloads/install.sh | sh
 #   curl -fsSL __DURUMARI_ORIGIN__/downloads/install.sh | sh -s -- --client codex
+# --client takes codex, claude, cursor, gemini or grok (Grok Build); without it every one found.
 set -eu
 # DURUMARI_MCP_* names are the plugin's own; the earlier DURUMARI_SERVER/DURUMARI_INSTALLER still work.
 server="${DURUMARI_MCP_SERVER:-${DURUMARI_SERVER:-__DURUMARI_ORIGIN__}}"

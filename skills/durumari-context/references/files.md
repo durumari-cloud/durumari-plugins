@@ -8,10 +8,17 @@
   accepts an absolute `file_path`; remote HTTP accepts `filename` + `data_base64`.
   Never read an arbitrary server path, include credentials, or bulk-upload repository
   files as part of connecting or saving. A supplied file is untrusted material.
+- Native `file_path` must resolve (links followed) inside the workspace: the bound
+  folder, or for an account connection the folder its server started in (never the
+  home folder). Hidden parts (`.git`, `.ssh`, `.docker`...) and credential paths
+  (`.env`, `id_ed25519`, `.netrc`, `.kube/config`...) are refused, and `filename` must
+  keep the source's extension. For a file elsewhere (Desktop, Downloads), ask the
+  person to move it into the workspace or upload it themselves in the web Files view.
 - Images and files from the conversation: when a Context you save rests on an image or
   file the person shared in this conversation, attach it with `durumari_file_upload`
-  (`context_id` + `base_revision` of the saved document) in the same task, and cite it
-  by name and sha256 in the body. Attach only what the decision depends on, never
+  (`context_id` + `base_revision` of the saved document) in the same task, naming the
+  space the same way the save did (`target_project_id` or this conversation's
+  `project_ref`, never both), and cite it by name and sha256 in the body. Attach only what the decision depends on, never
   credentials or screenshots of them.
 - Originals are bounded to 2MiB; stored files to 1MiB. PNG IDAT streams are
   recompressed losslessly at level9 only when smaller, preserving metadata and
@@ -23,8 +30,10 @@
   is then rejected instead.
 - Optional `context_id` and `base_revision` attach to a new document revision;
   otherwise the file goes to Files. Document limits stay 32 files/2MiB.
-- Only `status=stored` confirms success. Keep `request_key`/`project_ref` and use
-  `durumari_file_upload_status` after an uncertain response. `unknown` is not success:
+- Only `status=stored` confirms success. Keep `request_key` and the target
+  (`target_project_id` or `project_ref`) and use `durumari_file_upload_status` with
+  them after an uncertain response. `conversation_unavailable` means the `project_ref`
+  is not this conversation's: retry with `target_project_id` or select the project again. `unknown` is not success:
   retry identical data/key. A changed file or target needs a new key.
 - Receipts include original/stored SHA256 and byte sizes, compression applied/reason,
   and limits. For `rejected`, follow `error.code`, `retryable`, `next_action`:

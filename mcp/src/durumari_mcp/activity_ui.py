@@ -5,6 +5,8 @@ acknowledgment into a storage receipt. Transport adapters retain the original JS
 """
 
 import json
+import re
+from collections.abc import Callable
 from functools import wraps
 from typing import Any, cast
 
@@ -164,8 +166,110 @@ def clean_secret_result(result: CallToolResult) -> None:
         result.structured_content = scrub_secret_values(result.structured_content)
 
 
-def decorate_tool(tool: Any) -> None:
-    """Keep the original validator/function and JSON; add a small view projection."""
+def saved_title_of(name: str, arguments: dict[str, Any], value: dict[str, Any]) -> str | None:
+    """The title a stored write carried, so its result card names the document at once.
+
+    Only for a stored receipt: the server keeps one payload per request key and refuses a
+    different one, so a stored create or title patch saved exactly this title. The view
+    still replaces it with the title it reads back from the saved revision.
+    """
+    if value.get("status") != "stored":
+        return None
+    if name == "durumari_context_save":
+        title = arguments.get("title")
+    elif name == "durumari_context_revise":
+        changes = arguments.get("changes")
+        title = changes.get("title") if isinstance(changes, dict) else None
+    else:
+        return None
+    if not isinstance(title, str) or not title.strip():
+        return None
+    return title.strip()[:200]
+
+
+# A stored write whose card shows the saved text. The card used to read it back through
+# the host after the result arrived; a host that does not pass the view's own tool call on
+# (Claude Code's local folder connection, 2026-12-07) left only an error. The text is read
+# here, by the same connection right after the write, and travels in the view metadata.
+SAVED_DOCUMENT_TOOLS = {
+    "durumari_context_save",
+    "durumari_context_revise",
+    "durumari_context_version",
+    "durumari_context_operation",
+}
+SAVED_DOCUMENT_BUDGET = 4000
+ERROR_CODE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+
+
+def saved_document(
+    sibling: Callable[[str], Any] | None, arguments: dict[str, Any], value: dict[str, Any]
+) -> dict[str, Any]:
+    """The saved revision's first page for the card, or the reason it could not be read.
+
+    Returns {"document": {...}} or {"document_error": code}. Never raises: the write is
+    already committed, and the card falls back to reading the text itself.
+    """
+    context_id, revision = value.get("context_id"), value.get("revision")
+    if not isinstance(context_id, str) or type(revision) is not int or revision < 1:
+        return {}
+    reader = sibling("durumari_context_read") if sibling is not None else None
+    if reader is None:
+        return {}
+    target = {
+        key: arguments[key]
+        for key in ("project_ref", "target_project_id")
+        if isinstance(arguments.get(key), str)
+    }
+    try:
+        result = reader.fn(
+            context_id=context_id,
+            revision=revision,
+            view="document",
+            budget_tokens=SAVED_DOCUMENT_BUDGET,
+            **target,
+        )
+        first = result.content[0] if isinstance(result, CallToolResult) else None
+        read = json.loads(first.text) if isinstance(first, TextContent) else None
+    except Exception:
+        return {"document_error": "document_read_failed"}
+    if not isinstance(read, dict):
+        return {"document_error": "document_read_failed"}
+    error = read.get("error")
+    if isinstance(error, dict):
+        code = error.get("code")
+        return {
+            "document_error": code
+            if isinstance(code, str) and ERROR_CODE.fullmatch(code)
+            else "document_read_failed"
+        }
+    if (read.get("id"), read.get("project_id"), read.get("revision")) != (
+        context_id,
+        value.get("project_id"),
+        revision,
+    ):
+        return {"document_error": "receipt_mismatch"}
+    sections = [
+        {key: section[key] for key in ("id", "title", "text") if isinstance(section.get(key), str)}
+        for section in read.get("sections") or []
+        if isinstance(section, dict)
+    ]
+    document: dict[str, Any] = {
+        "id": context_id,
+        "project_id": read["project_id"],
+        "revision": revision,
+        "sections": sections,
+        "truncated": read.get("truncated") is True,
+    }
+    if isinstance(read.get("title"), str):
+        document["title"] = read["title"][:200]
+    return {"document": document}
+
+
+def decorate_tool(tool: Any, sibling: Callable[[str], Any] | None = None) -> None:
+    """Keep the original validator/function and JSON; add a small view projection.
+
+    sibling finds another tool of the same server by name, so a write's card can carry the
+    text it saved (see SAVED_DOCUMENT_TOOLS)."""
     action = ACTIONS.get(tool.name)
     if action is None and tool.name not in DOMAIN_TOOLS:
         return
@@ -200,6 +304,9 @@ def decorate_tool(tool: Any) -> None:
                                 "action",
                                 "view",
                                 "project_ref",
+                                # Account connections name the space directly; the view's
+                                # follow-up reads must use the same target (issue 1167).
+                                "target_project_id",
                                 "context_id",
                                 "base_revision",
                                 "term_id",
@@ -211,6 +318,15 @@ def decorate_tool(tool: Any) -> None:
                                 item = arguments.get(key)
                                 if isinstance(item, (str, int)) and not isinstance(item, bool):
                                     descriptor[key] = item
+                            saved_title = saved_title_of(tool.name, arguments, value)
+                            if saved_title is not None:
+                                descriptor["title"] = saved_title
+                            if (
+                                tool.name in SAVED_DOCUMENT_TOOLS
+                                and value.get("status") == "stored"
+                                and arguments.get("action") not in {"delete", "history"}
+                            ):
+                                descriptor.update(saved_document(sibling, arguments, value))
                             result.meta = {**(result.meta or {}), "domain": descriptor}
                 except Exception:
                     # Presentation must never turn an already committed receipt

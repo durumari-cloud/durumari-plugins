@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import tomllib
 import urllib.error
 import urllib.parse
@@ -71,6 +72,9 @@ CATALOG_README = (
     "Gemini CLI: `gemini extensions install ./plugins/durumari-agent` "
     "or `durumari-mcp update --client gemini`, then restart Gemini CLI.\n"
     "\n"
+    "Grok Build: copy plugins/durumari-agent to ~/.grok/plugins/durumari "
+    "or run `durumari-mcp update --client grok`, then start a new grok session.\n"
+    "\n"
     "Open the Durumari connect skill in your project to log in and select a project. "
     "Credentials stay in the OS credential store. "
     "Host trust approval and a new session may be required.\n"
@@ -78,7 +82,9 @@ CATALOG_README = (
 # Exact pre-rename host identity; project data and credential stores stay intact.
 LEGACY_PLUGIN = "malmoa@malmoa"
 # Hosts whose plugin is installed by copying into a documented local directory.
-LOCAL_DIRECTORY_HOSTS = {"cursor"}
+LOCAL_DIRECTORY_HOSTS = {"cursor", "grok"}
+# Every host an installation state may record.
+RELEASE_CLIENTS = {"codex", "claude", "cursor", "gemini", "antigravity", "grok"}
 # Only these hosts ever installed the pre-rename plugin identity.
 LEGACY_PLUGIN_HOSTS = {"codex", "claude"}
 # The plugin wrapper passes the uv it resolved; the CLI falls back to PATH.
@@ -96,6 +102,14 @@ MOVED_HOSTS = {
     "https://preview.durumari.kr": "https://preview.durumari.cloud",
 }
 ANNOUNCEMENT_TIMEOUT = 3
+# The Chat /mcp host of each official service (backend core.origins.OFFICIAL_MCP_ORIGINS).
+# Every host's OAuth metadata names this host's /mcp as the resource, and clients refuse a
+# resource other than the url they were given (#346), so a packaged remote MCP url names it.
+# A moved host maps through its current pair; any other origin serves /mcp itself.
+OFFICIAL_MCP_ORIGINS = {
+    "https://app.durumari.cloud": "https://mcp.durumari.cloud",
+    "https://preview.durumari.cloud": "https://mcp-preview.durumari.cloud",
+}
 
 
 def uv_command() -> str:
@@ -186,6 +200,11 @@ def release_origin(value: str) -> str:
         raise ReleaseError("release_https_origin_required") from None
 
 
+def remote_mcp_origin(origin: str) -> str:
+    """The host a plugin's remote MCP declaration names for this service origin."""
+    return OFFICIAL_MCP_ORIGINS.get(MOVED_HOSTS.get(origin, origin), origin)
+
+
 def same_server(left: str, right: str) -> bool:
     previous = {moved: origin for origin, moved in MOVED_HOSTS.items()}
     return previous.get(left, left) == previous.get(right, right)
@@ -213,15 +232,31 @@ def download_origin(origin: str) -> str:
     if key not in MOVED_HOSTS:
         return origin
     pair = (key, MOVED_HOSTS[key])
-    # Ask the stored host first, then its pair, so either side being down still answers.
-    for host in dict.fromkeys((origin, *pair)):
+    hosts = tuple(dict.fromkeys((origin, *pair)))
+    # Ask both hosts at once under one deadline, so a host that never answers cannot
+    # spend it before its pair is asked (server_aliases._lookup, Context 345b09a7).
+    settled = threading.Condition()
+    found: list[str] = []
+    finished: list[str] = []
+
+    def ask(host: str) -> None:
         try:
             app = announced_app_origin(host)
         except Exception:
-            continue
-        if app in pair:
-            return str(app)
-    return origin
+            app = None
+        with settled:
+            if app in pair:
+                found.append(str(app))
+            finished.append(host)
+            settled.notify_all()
+
+    for host in hosts:
+        threading.Thread(
+            target=ask, args=(host,), name="durumari-release-host", daemon=True
+        ).start()
+    with settled:
+        settled.wait_for(lambda: found or len(finished) == len(hosts), ANNOUNCEMENT_TIMEOUT)
+        return found[0] if found else origin
 
 
 def installed_origin(previous: dict[str, Any], supplied: str | None) -> str:
@@ -372,6 +407,7 @@ def allowed_member(path: str) -> bool:
         ".cursor-plugin/plugin.json",
         "gemini-extension.json",
         "scripts/durumari_plugin.py",
+        "secret-guard-hooks.json",
         "runtime/requirements.txt",
         "runtime/bundle.json",
     }:
@@ -381,7 +417,8 @@ def allowed_member(path: str) -> bool:
         re.fullmatch(r"skills/(connect|context|status|migrate|update)/SKILL\.md", name)
         # Goal-named skills: SKILL.md, Codex metadata, one reference level.
         or re.fullmatch(
-            r"skills/durumari-(?:connect|context|secrets|status|update|migrate|share-skill|work-logs)/"
+            r"skills/durumari-(?:app-map|connect|context|secrets|status|update|migrate|share-skill|"
+            r"work-logs)/"
             r"(?:SKILL\.md|agents/openai\.yaml|references/(?:[a-z0-9-]+/)?[a-z0-9-]+\.md)",
             name,
         )
@@ -447,6 +484,9 @@ def catalog_bundle(bundle: bytes, files: dict[str, bytes]) -> bytes:
 def service_catalog(files: dict[str, bytes], origin: str) -> dict[str, bytes]:
     """Bind the runtime and optional native remote MCP to one packaged service.
 
+    The runtime talks to `origin`; the remote MCP names that service's Chat /mcp host,
+    which for an official service is not the app host (remote_mcp_origin).
+
     The visible mcp.json fits existing manifest-aware updaters. Hidden files stay
     forbidden. Only our credential-free HTTP declaration is selected for release.
     """
@@ -472,7 +512,7 @@ def service_catalog(files: dict[str, bytes], origin: str) -> dict[str, bytes]:
             parse_service({"schema_version": 1, "gateway_origin": remote["url"][:-4]})
         except (TypeError, KeyError, ValueError, ReleaseError):
             raise ValueError("invalid_plugin_mcp_config") from None
-        remote["url"] = origin + "/mcp"
+        remote["url"] = remote_mcp_origin(origin) + "/mcp"
         variant[path] = (json.dumps(config, indent=2) + "\n").encode()
     bundle = json.loads(variant[BUNDLE])
     bundle["service"] = {"schema_version": 1, "gateway_origin": origin}
@@ -659,7 +699,7 @@ def load_state(directory: Path) -> dict[str, Any]:
             or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"])
             or not isinstance(item["clients"], list)
             or not item["clients"]
-            or not set(item["clients"]) <= {"codex", "claude", "cursor", "gemini", "antigravity"}
+            or not set(item["clients"]) <= RELEASE_CLIENTS
         ):
             raise ValueError
         return cast(dict[str, Any], item)
@@ -1653,11 +1693,179 @@ def cursor_plugin_version(directory: Path) -> str | None:
 
 def install_cursor(catalog: Path, version: str) -> None:
     """Replace only Durumari's own local Cursor plugin; other plugins stay untouched."""
+    copy_plugin(catalog, version, cursor_plugin_directory(), cursor_plugin_version, "cursor")
+
+
+def grok_home() -> Path:
+    # Grok Build keeps its settings under $GROK_HOME, by default ~/.grok
+    # (https://docs.grok.com/build/settings).
+    return Path(os.environ.get("GROK_HOME") or Path.home() / ".grok")
+
+
+def grok_plugin_directory() -> Path:
+    # A documented Grok plugin location (~/.grok/plugins/); Grok reads Claude Code plugins,
+    # so the copy carries the same .claude-plugin manifest and the plugin name "durumari".
+    return grok_home() / "plugins/durumari"
+
+
+def grok_plugin_version(directory: Path) -> str | None:
+    """Return the version only for a real directory that is this exact plugin."""
+    manifest = directory / ".claude-plugin/plugin.json"
+    if directory.is_symlink() or not directory.is_dir() or manifest.is_symlink():
+        return None
+    try:
+        item = json.loads(manifest.read_text(encoding="utf-8"))
+        version = item["version"]
+        if item["name"] != "durumari" or not re.fullmatch(VERSION, version):
+            return None
+        return cast(str, version)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+GROK_PLUGIN_COMPONENTS = ("skills", "mcpServers", "hooks")
+
+
+def grok_plugin_manifest(root_manifest: str, claude_manifest: str) -> str:
+    """The root manifest with the component paths of the Claude one, which Grok reads first."""
+    try:
+        root = json.loads(root_manifest)
+        claude = json.loads(claude_manifest)
+        if not isinstance(root, dict) or not isinstance(claude, dict):
+            raise ValueError
+    except ValueError:
+        raise OSError("unreadable plugin manifest") from None
+    for key in GROK_PLUGIN_COMPONENTS:
+        if key in claude:
+            root.setdefault(key, claude[key])
+    return json.dumps(root, ensure_ascii=False, indent=2) + "\n"
+
+
+def grok_enable_text(text: str, name: str) -> tuple[str, str]:
+    """Add ``name`` to ``[plugins] enabled``; every other byte of the file is the user's.
+
+    Returns the text and ``enabled``, ``already_enabled``, ``disabled_by_user`` (their choice
+    stays) or ``manual`` (a shape this cannot edit safely; the text is returned unchanged).
+    """
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return text, "manual"  # A damaged file is the user's to repair, never ours.
+    plugins = data.get("plugins", {})
+    if not isinstance(plugins, dict):
+        return text, "manual"
+    if name in (plugins.get("disabled") or []):
+        return text, "disabled_by_user"
+    if name in (plugins.get("enabled") or []):
+        return text, "already_enabled"
+    item = json.dumps(name)
+    if "plugins" not in data:
+        edited = (text.rstrip("\n") + "\n\n" if text.strip() else "") + (
+            f"[plugins]\nenabled = [{item}]\n"
+        )
+    else:
+        lines = text.splitlines(keepends=True)
+        header = next(
+            (
+                i
+                for i, line in enumerate(lines)
+                if re.fullmatch(r"\[plugins\]\s*(#.*)?", line.strip())
+            ),
+            None,
+        )
+        if header is None:
+            return text, "manual"
+        end = next(
+            (i for i in range(header + 1, len(lines)) if lines[i].lstrip().startswith("[")),
+            len(lines),
+        )
+        if "enabled" not in plugins:
+            if not lines[header].endswith("\n"):
+                lines[header] += "\n"
+            lines.insert(header + 1, f"enabled = [{item}]\n")
+        else:
+            for i in range(header + 1, end):
+                match = re.fullmatch(
+                    r"(\s*enabled\s*=\s*\[)(.*?)(,?\s*\]\s*(?:#.*)?)(\r?\n?)", lines[i]
+                )
+                if match:
+                    start, inner, close, newline = match.groups()
+                    joined = f"{inner}, {item}" if inner.strip() else item
+                    lines[i] = f"{start}{joined}{close.lstrip(',')}{newline}"
+                    break
+            else:
+                return text, "manual"  # A multi-line array: show the line instead.
+        edited = "".join(lines)
+    try:
+        after = tomllib.loads(edited)
+    except tomllib.TOMLDecodeError:
+        return text, "manual"
+    expected = json.loads(json.dumps(data))
+    expected.setdefault("plugins", {})["enabled"] = [*(plugins.get("enabled") or []), name]
+    if after != expected:
+        return text, "manual"
+    return edited, "enabled"
+
+
+def install_grok(catalog: Path, version: str) -> None:
+    """Replace only Durumari's own Grok Build plugin copy; other plugins stay untouched."""
+
+    def prepare(staged: Path) -> None:
+        # Grok reads a root plugin.json before .claude-plugin/plugin.json, and ours names no
+        # skills, MCP server or hooks, so the copy would load none of them (issue 427).
+        root = staged / "plugin.json"
+        if root.is_file() and not root.is_symlink():
+            claude = staged / ".claude-plugin/plugin.json"
+            text = grok_plugin_manifest(
+                root.read_text(encoding="utf-8"), claude.read_text(encoding="utf-8")
+            )
+            root.write_text(text, encoding="utf-8")
+
+    copy_plugin(catalog, version, grok_plugin_directory(), grok_plugin_version, "grok", prepare)
+    enable_grok_plugin()
+
+
+GROK_ENABLE_HINT = (
+    "Grok Build keeps the Durumari plugin off until its settings name it. Add this to "
+    '{path}:\n[plugins]\nenabled = ["durumari"]'
+)
+
+
+def enable_grok_plugin() -> str:
+    """Name the plugin in Grok's ``[plugins] enabled``: a copied plugin is off until then."""
+    path = grok_home() / "config.toml"
+    state = "manual"
+    if not path.is_symlink():
+        try:
+            current = path.read_text(encoding="utf-8") if path.exists() else ""
+            text, state = grok_enable_text(current, "durumari")
+            if state == "enabled":
+                staged = path.with_name(f".durumari-config-{uuid4().hex}")
+                staged.write_text(text, encoding="utf-8")
+                if path.exists():
+                    shutil.copymode(path, staged)
+                os.replace(staged, path)
+        except (OSError, UnicodeError):
+            state = "manual"
+    if state == "manual":
+        print(GROK_ENABLE_HINT.format(path=path), file=sys.stderr)
+    elif state == "disabled_by_user":
+        print(f"The Durumari plugin stays disabled in {path}, as set there.", file=sys.stderr)
+    return state
+
+
+def copy_plugin(
+    catalog: Path,
+    version: str,
+    target: Path,
+    version_of: Callable[[Path], str | None],
+    host: str,
+    prepare: Callable[[Path], None] | None = None,
+) -> None:
     source = catalog / "plugins/durumari-agent"
-    target = cursor_plugin_directory()
-    if (target.exists() or target.is_symlink()) and cursor_plugin_version(target) is None:
-        raise ReleaseError("cursor_plugin_directory_not_owned")
-    if cursor_plugin_version(source) != version:
+    if (target.exists() or target.is_symlink()) and version_of(target) is None:
+        raise ReleaseError(f"{host}_plugin_directory_not_owned")
+    if version_of(source) != version:
         raise ReleaseError("native_plugin_version_not_verified")
     target.parent.mkdir(parents=True, exist_ok=True)
     suffix = uuid4().hex
@@ -1665,6 +1873,8 @@ def install_cursor(catalog: Path, version: str) -> None:
     retired = target.with_name(f".durumari-previous-{suffix}")
     try:
         shutil.copytree(source, staged, symlinks=False)
+        if prepare:
+            prepare(staged)
         if target.exists():
             target.rename(retired)
         staged.rename(target)
@@ -1672,9 +1882,9 @@ def install_cursor(catalog: Path, version: str) -> None:
         if retired.exists() and not target.exists():
             retired.rename(target)
         shutil.rmtree(staged, ignore_errors=True)
-        raise ReleaseError("cursor_plugin_install_failed") from None
+        raise ReleaseError(f"{host}_plugin_install_failed") from None
     shutil.rmtree(retired, ignore_errors=True)
-    if cursor_plugin_version(target) != version:
+    if version_of(target) != version:
         raise ReleaseError("native_plugin_version_not_verified")
 
 
@@ -1806,6 +2016,9 @@ def install_host(client: str, catalog: Path, version: str) -> None:
     if client == "cursor":
         install_cursor(catalog, version)
         return
+    if client == "grok":
+        install_grok(catalog, version)
+        return
     if client == "codex":
         run(["codex", "plugin", "marketplace", "add", str(catalog), "--json"])
         run(["codex", "plugin", "add", "durumari@durumari", "--json"])
@@ -1857,7 +2070,13 @@ def retire_legacy_host(client: str) -> None:
 
 
 # Host names for people; the public one-line install covers each one found here.
-HOST_NAMES = {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor", "gemini": "Gemini CLI"}
+HOST_NAMES = {
+    "claude": "Claude Code",
+    "codex": "Codex",
+    "cursor": "Cursor",
+    "gemini": "Gemini CLI",
+    "grok": "Grok Build",
+}
 
 
 def cursor_present() -> bool:
@@ -1929,6 +2148,15 @@ def antigravity_command() -> str | None:
     )
 
 
+def grok_present() -> bool:
+    """The grok CLI on PATH, or where its installer puts it before the shell reloads PATH."""
+    if shutil.which("grok"):
+        return True
+    exe = "grok.exe" if sys.platform == "win32" else "grok"
+    candidates = [grok_home() / "bin" / exe, Path.home() / ".local/bin" / exe]
+    return any(path.is_file() and os.access(path, os.X_OK) for path in candidates)
+
+
 def host_command(client: str) -> str:
     """The executable that runs a host's plugin commands."""
     if client == "antigravity":
@@ -1947,6 +2175,8 @@ def detect_clients() -> set[str]:
         found.add("cursor")
     if antigravity_command():
         found.add("antigravity")
+    if grok_present():
+        found.add("grok")
     return found
 
 
@@ -1999,11 +2229,7 @@ def execute_release(args: argparse.Namespace) -> dict[str, Any]:
     # This holds for an update too: it re-installs every recorded Agent, so `update --client
     # claude` from the detached runner would otherwise reach Gemini's consent prompt and hang.
     skipped: list[str] = []
-    if (
-        client != "gemini"
-        and "gemini" in clients
-        and not stdin_is_terminal()
-    ):
+    if client != "gemini" and "gemini" in clients and not stdin_is_terminal():
         clients.discard("gemini")
         skipped.append("gemini")
         if not clients:
@@ -2230,7 +2456,8 @@ def summary_lines(result: dict[str, Any], origin: str) -> list[str]:
 
 
 FAILURE_TEXT = {
-    "release_no_supported_agent": "이 컴퓨터에서 Claude Code·Codex·Cursor·Gemini CLI를 "
+    "release_no_supported_agent": "이 컴퓨터에서 Claude Code·Codex·Cursor·Gemini CLI·"
+    "Grok Build를 "
     "찾지 못했습니다. Agent를 설치한 뒤 다시 실행하세요.",
     "release_required_command_missing": "필요한 명령을 찾지 못했습니다. "
     "Agent CLI와 uv가 설치되어 있는지 확인하세요.",
@@ -2270,7 +2497,7 @@ def failure_reason(error: ReleaseError | OSError, code: str) -> str | None:
     if sys.platform == "win32":
         reason += (
             " 다른 Agent만 먼저 설치하려면 $env:DURUMARI_MCP_CLIENT에 설치할 Agent"
-            "(claude·codex·cursor·gemini)를 지정해 다시 실행하세요."
+            "(claude·codex·cursor·gemini·grok)를 지정해 다시 실행하세요."
         )
     return reason
 
@@ -2281,7 +2508,7 @@ def main() -> None:
     )
     parser.add_argument("command", choices=["install", "update"])
     parser.add_argument("--server")
-    parser.add_argument("--client", choices=["codex", "claude", "both", "cursor", "gemini"])
+    parser.add_argument("--client", choices=["codex", "claude", "both", "cursor", "gemini", "grok"])
     parser.add_argument("--check", action="store_true")
     parser.add_argument(
         "--debug",

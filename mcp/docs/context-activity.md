@@ -96,7 +96,7 @@ Global/thread entrypoint는 별도의 프로젝트 선택을 시작하며 다른
 
 ## Figma v2 표현과 독립 자원
 
-현재 디자인 정본은 DURUMARI-v2 (`s2axFaY2BQLtBmdBZ137bS`) 사용자 화면
+현재 디자인 정본은 「DURUMARI · 현행」 (`CsI9pJ15pfsls9Prwyrl3p`) 사용자 화면
 `2665:59307`, 상태 가이드 `2200:14965`다. 흰색 탐색 영역, 연한 회색 배경,
 파란 선택 상태, 16px 둥근 문서 읽기 영역과 Wanted Sans를 사용한다.
 프로젝트·목록·본문의 탐색 구조는 유지하며 관련 없는 서비스 메뉴는 추가하지 않는다.

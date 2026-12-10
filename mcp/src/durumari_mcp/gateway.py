@@ -13,6 +13,7 @@ from urllib.request import (
 )
 
 from durumari_mcp.credentials import AdapterError, Profile
+from durumari_mcp.version_info import user_agent
 
 MAX_RESPONSE_BYTES = 262_144
 
@@ -28,6 +29,8 @@ class Gateway:
         self.opener = build_opener(
             ProxyHandler({}), NoRedirect(), HTTPSHandler(context=ssl.create_default_context())
         )
+        # The Cloudflare proxy answers urllib's default User-Agent with 403 (error 1010).
+        self.opener.addheaders = [("User-Agent", user_agent())]
 
     def request(self, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         # Paths come exclusively from this adapter's static operation handlers.

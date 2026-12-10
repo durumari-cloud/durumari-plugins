@@ -50,6 +50,20 @@ def test_backend_relay_directory_does_not_make_old_state_ambiguous(tmp_path):
     assert (spill / "spill.bin").read_bytes() == b"acked relay spill"
 
 
+def test_desktop_app_entries_do_not_make_old_state_ambiguous(tmp_path):
+    old = tmp_path / DIRECTORY_V1
+    (old / "project-sync").mkdir(parents=True)
+    latest = tmp_path / ".durumari"
+    (latest / "agent-hooks").mkdir(parents=True)
+    (latest / "bot-tool-credentials").mkdir()
+    (latest / "claude-theme-sync.json").write_text("{}", encoding="utf-8")
+    (latest / ".copied-from-orca").write_text("synthetic", encoding="utf-8")
+    assert data_directory(tmp_path) == old
+    (latest / "project-sync").mkdir()
+    with pytest.raises(AdapterError, match="ambiguous_legacy_state"):
+        data_directory(tmp_path)
+
+
 def test_relay_directory_alone_keeps_the_current_plugin_location(tmp_path):
     (tmp_path / ".durumari" / "meeting-stt-relay").mkdir(parents=True)
     assert data_directory(tmp_path) == tmp_path / ".durumari"

@@ -12,6 +12,7 @@
 | Chat의 원격 앱 | 호스트에 배포·등록된 원격 앱의 계정 연결. 대화 참조와 프로젝트 참조를 각 호출에 명시 | 로컬 `account-setup`·기기 자격 증명 복사가 아님. 앱 등록·사용자 연결·실제 도구 노출은 별도 확인 |
 | Gemini CLI·OpenCode | 기존 폴더 고정 연결 어댑터와 공통 MCP runtime 유지 | `account-setup`의 자동 사용자 설정 등록 대상은 아님. 다섯 native 호스트의 새 계정 흐름이 모두 검증됐다고 표시하지 않음 |
 | GitHub Copilot CLI·기타 MCP 호스트 | 기존 명시적 실험 어댑터 또는 수동 stdio 접합 | 호스트별 검증·설치·신뢰 절차가 필요 |
+| Grok Build(xAI `grok` CLI, 베타) | 계정: 설치 프로그램이 `grok`을 찾으면 `$GROK_HOME/plugins/durumari`(기본 `~/.grok/plugins/durumari`)에 플러그인 사본을 둔다(`--client grok`). 폴더: 명시 선택(`--agents grok`)으로 `.grok/config.toml`의 `[mcp_servers.durumari_project]`와 `.grok/skills/durumari-context`, `AGENTS.md` 관리 블록을 쓴다. 세션 시작 훅은 Grok이 SessionStart 출력을 버리므로 쓰지 않는다| 실제 Grok Build 세션의 플러그인 발견, Claude Code 플러그인과의 중복 여부, `/hooks-trust` 뒤 프로젝트 MCP 실행은 미검증 |
 
 호스트가 설치·가져오기 UI를 제공하면 현재 제공되는 배포물을 그 화면에서 설치합니다. 이 소스에 포장 형식이 있다는 사실만으로 공개 marketplace 게시나 해당 버전의 설치 성공을 주장하지 않습니다. 계정 도구를 포함하는 배포와 사용자 승인이 준비돼야 새 흐름을 사용할 수 있습니다.
 
@@ -61,6 +62,7 @@
 | Gemini CLI | 예(`.gemini/settings.json`, `GEMINI.md`) | 0.4.6부터 Extension 포장(`gemini-extension.json`)과 `durumari-mcp update --client gemini`. 0.4.4 이하 updater는 이 배포물을 받지 않고 기존 설치를 유지 | 없음 | 미검증 |
 | OpenCode | 예(`opencode.json(c)` v1·v2 형식 판별, `.opencode/skills/durumari-context`, [opencode.md](opencode.md)) | 0.4.5 runtime에 포함(새 catalog 파일 없음). 공개 0.4.1은 v1 형식만 생성 | 없음. 자동 검사만 통과 | 미검증 |
 | GitHub Copilot CLI | 예, 명시 선택만(`--agents copilot`, 공유 `.mcp.json`의 `"type": "stdio"`, [copilot.md](copilot.md)) | 0.4.5 runtime에 포함. 기존 `plugin.json`·`.claude-plugin/marketplace.json`을 재사용해 새 catalog 파일 없음 | 없음. 자동 검사만 통과 | 실험적·미검증 |
+| Grok Build | 예, 명시 선택만(`--agents grok`, `.grok/config.toml`, `.grok/skills/durumari-context`) | 플러그인 사본을 `~/.grok/plugins/durumari`에 복사(`--client grok`) | 없음. 자동 검사만 통과(2026-12-06) | 실험적·미검증 |
 | 기타 MCP Agent | `context-serve --workspace <루트>` stdio | 공통 runtime | 없음 | 일반 MCP 호환(미검증) |
 
 2026-10-01 기록의 Codex CLI 0.144.1과 Claude Code 2.1.229 결과는 이전 세대 adapter의 결과입니다. 현재 0.4.x Cloud Context 연결의 검증으로 쓰지 않습니다.

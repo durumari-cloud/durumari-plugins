@@ -34,7 +34,7 @@ def register_cloud_admin_tools(
         return safe(lambda: cloud_admin(tool, values))
 
     def durumari_notifications(
-        action: Literal["list", "summary", "read", "read_all"] = "list",
+        action: Literal["list", "summary", "read", "read_all", "approval_waits"] = "list",
         request_key: Key | None = None,
         notification_id: Id | None = None,
         read: bool | None = None,
@@ -44,8 +44,9 @@ def register_cloud_admin_tools(
         filter: Literal["all", "unread"] | None = None,
     ) -> CallToolResult:
         """Your notification inbox: list (after, limit, filter), summary (unread counts),
-        read (notification_id, read=false marks unread) or read_all (before, ISO time).
-        Marking needs request_key."""
+        read (notification_id, read=false marks unread), read_all (before, ISO time), or
+        approval_waits (executions on your computers waiting for your approval: the space
+        and work log to open, never what is asked). Marking needs request_key."""
         return call("durumari_notifications", locals())
 
     def durumari_chat_channels(
@@ -172,7 +173,7 @@ def register_cloud_admin_tools(
     def durumari_agent_connections(
         action: Literal[
             "list", "injection", "injection_set", "policy", "policy_set", "requests", "apps",
-            "app",
+            "app", "routing",
         ],
         space_id: Id | None = None,
         cloud_id: Id | None = None,
@@ -187,7 +188,8 @@ def register_cloud_admin_tools(
         """Agent connections: a space's connections (list) and Context injection depth
         (injection, injection_set), a cloud's connection policy (policy; policy_set with
         mode and approvers is asked for the owner's web approval), connection requests
-        (requests: state, space_id), and your connected apps (apps, app with family)."""
+        (requests: state, space_id), your connected apps (apps, app with family), and the
+        routing table the desktop app chooses an agent and model with (routing)."""
         return call("durumari_agent_connections", locals())
 
     def durumari_agent_runs(
@@ -219,7 +221,15 @@ def register_cloud_admin_tools(
         return call("durumari_billing", locals())
 
     register(durumari_notifications, title="Notification inbox", required_scopes=WRITE)
-    register(durumari_chat_channels, title="Chat channels and Mattermost", required_scopes=WRITE)
+    # control=remove ends a channel binding and mattermost_revoke deletes the command's
+    # account links; connect probes the Mattermost server for the channel (an outside system).
+    register(
+        durumari_chat_channels,
+        title="Chat channels and Mattermost",
+        required_scopes=WRITE,
+        destructive=True,
+        open_world=True,
+    )
     register(
         durumari_cloud_membership,
         title="Deleted lists, leaving and withdrawal",
@@ -227,8 +237,14 @@ def register_cloud_admin_tools(
         destructive=True,
     )
     register(durumari_cloud_settings, title="Cloud and account settings", required_scopes=WRITE)
+    # invitation_revoke and space_invitation_revoke cancel invitations, aliases replaces a
+    # member's aliases; space_invitation_retry mails an invitation to an outside address.
     register(
-        durumari_member_manage, title="Invitations and permission changes", required_scopes=WRITE
+        durumari_member_manage,
+        title="Invitations and permission changes",
+        required_scopes=WRITE,
+        destructive=True,
+        open_world=True,
     )
     register(durumari_access_requests, title="Review access requests", required_scopes=WRITE)
     register(

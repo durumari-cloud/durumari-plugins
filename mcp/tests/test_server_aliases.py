@@ -1,3 +1,5 @@
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -56,9 +58,10 @@ def test_other_processes_reuse_the_answer_and_offline_keeps_it(monkeypatch):
 
     monkeypatch.setattr(server_aliases, "fetch_app_origin", answer)
     assert request_origin("https://durumari.kr") == "https://app.durumari.cloud"
+    asked = len(calls)
     monkeypatch.setattr(server_aliases, "_announced", {})
     assert request_origin("https://durumari.kr") == "https://app.durumari.cloud"
-    assert calls == ["https://durumari.kr"]
+    assert len(calls) == asked
 
     def offline(origin):
         calls.append(origin)
@@ -77,7 +80,41 @@ def test_other_processes_reuse_the_answer_and_offline_keeps_it(monkeypatch):
     )
     monkeypatch.setattr(server_aliases, "_announced", {})
     assert request_origin("https://durumari.kr") == "https://app.durumari.cloud"
-    assert calls == ["https://durumari.kr", "https://app.durumari.cloud"]
+    assert sorted(calls) == ["https://app.durumari.cloud", "https://durumari.kr"]
+
+
+def test_a_stored_host_that_never_answers_does_not_hide_its_pair(monkeypatch):
+    # durumari.kr routed nowhere: it hangs past the deadline while its pair answers
+    # at once (QA case C, Context 345b09a7).
+    release = threading.Event()
+
+    def answer(origin):
+        if origin == "https://durumari.kr":
+            release.wait(10)
+            raise OSError("timed out")
+        return "https://app.durumari.cloud"
+
+    monkeypatch.setattr(server_aliases, "fetch_app_origin", answer)
+    started = time.monotonic()
+    try:
+        assert request_origin("https://durumari.kr") == "https://app.durumari.cloud"
+    finally:
+        release.set()
+    assert time.monotonic() - started < 1
+
+
+def test_no_answer_within_the_deadline_keeps_the_stored_host(monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(server_aliases, "ANNOUNCEMENT_TIMEOUT", 0.2)
+    monkeypatch.setattr(
+        server_aliases, "fetch_app_origin", lambda origin: release.wait(10) and None
+    )
+    started = time.monotonic()
+    try:
+        assert request_origin("https://durumari.kr") == "https://durumari.kr"
+    finally:
+        release.set()
+    assert time.monotonic() - started < 2
 
 
 def profile(tmp_path, origin):
@@ -198,7 +235,22 @@ def test_updates_download_from_the_host_the_server_announces(monkeypatch):
 
     monkeypatch.setattr(releases, "announced_app_origin", answer)
     assert releases.download_origin("https://durumari.kr") == "https://app.durumari.cloud"
-    assert asked == ["https://durumari.kr", "https://app.durumari.cloud"]
+    assert sorted(asked) == ["https://app.durumari.cloud", "https://durumari.kr"]
+    # A stored host that hangs does not delay the pair's answer.
+    release = threading.Event()
+
+    def hang(host):
+        if host == "https://durumari.kr":
+            release.wait(10)
+        return "https://app.durumari.cloud"
+
+    monkeypatch.setattr(releases, "announced_app_origin", hang)
+    started = time.monotonic()
+    try:
+        assert releases.download_origin("https://durumari.kr") == "https://app.durumari.cloud"
+    finally:
+        release.set()
+    assert time.monotonic() - started < 1
     monkeypatch.setattr(releases, "announced_app_origin", lambda host: "https://durumari.kr")
     assert releases.download_origin("https://app.durumari.cloud") == "https://durumari.kr"
     monkeypatch.setattr(releases, "announced_app_origin", lambda host: "https://other.example")

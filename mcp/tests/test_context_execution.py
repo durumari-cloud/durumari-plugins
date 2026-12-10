@@ -341,7 +341,7 @@ def test_cli_attaches_the_gate_to_the_actual_server_boundary(monkeypatch, tmp_pa
     gate.begin()
     cli = setup_cli(monkeypatch, tmp_path, reader)
 
-    def create(_client, *, before_tool):
+    def create(_client, *, before_tool, carry_saved_document=False):
         callbacks.append(before_tool)
         return SimpleNamespace(
             run=lambda **_kwargs: before_tool(), list_tools=None, call_tool=None

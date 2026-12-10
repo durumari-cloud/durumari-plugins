@@ -19,12 +19,14 @@
   const args=meta.project_ref?{project_ref:meta.project_ref}:{};
   if(meta.tool==='durumari_secret_list')return ()=>dataTool('durumari_secret_list',typeof source.id==='string'?{...args,secret_id:source.id}:args);
   if(typeof source.operation_id==='string')return ()=>dataTool('durumari_secret_status',{...args,operation_id:source.operation_id});
+  if(source.kind==='target_approval'){const ids=(Array.isArray(source.items)?source.items:[]).map(item=>item.id).filter(id=>typeof id==='string').slice(0,20);
+   if(ids.length)return ()=>dataTool('durumari_secret_status',{...args,target_ids:ids});}
   return null;
  }
  function armRefresh(meta,source){
   const load=reread(meta,source);if(!load)return;const token=d.epoch;
   refresh=async()=>{refresh=null;if(token!==d.epoch)return;try{const value=await load();if(token!==d.epoch)return;
-   if(meta.tool==='durumari_secret_list')listCard(value.items!==undefined?value:{items:[value]},meta,source);else statusCard(value,{...meta,tool:'durumari_secret_status'});}catch{}};
+   if(meta.tool==='durumari_secret_list')listCard(value.items!==undefined?value:{items:[value]},meta,source);else if(value.kind==='target_approval')targetCard(value,meta);else statusCard(value,{...meta,tool:'durumari_secret_status'});}catch{}};
  }
  const wake=()=>{if(document.visibilityState==='visible'&&refresh)refresh();};
  window.addEventListener('focus',wake);document.addEventListener('visibilitychange',wake);
@@ -68,7 +70,24 @@
   else if(waiting)opener(panel,'보안 화면 열기','',meta);
   return true;
  }
+ // First use of a secret by a local command (`secret run`/`secret env`) waits for a person on the secure screen (issue 467).
+ // The card only opens that screen and reads each target's state back, value-free (issue 468); it never decides.
+ const targetStates={approved:['승인됨','승인됐어요. 같은 명령을 다시 실행하면 이어서 써요.'],denied:['거절됨','보안 화면에서 거절된 대상이에요.']};
+ function targetCard(source,meta){
+  current={meta:meta||{},source};
+  const items=(Array.isArray(source.items)?source.items:[]).filter(item=>typeof item.secure_url==='string');
+  d.start('처음 쓰는 대상 승인','이 컴퓨터의 명령이 비밀값을 처음 쓰려고 해요. 보안 화면에서 사람이 승인해야 이어서 쓸 수 있어요.');
+  items.forEach((item,index)=>{
+   const known=targetStates[item.state];
+   const c=card(items.length>1?'대상 '+(index+1):'승인 요청',known?known[1]:'승인한 뒤 같은 명령을 다시 실행해 주세요.');
+   badge(c,known?known[0]:'승인 대기');
+   button(c,'보안 화면 열기',()=>open(item.secure_url));
+  });
+  if(!items.length)card('열 화면이 없어요','명령이 출력한 보안 화면 주소를 확인해 주세요.');
+  return true;
+ }
  d.handlers.push((source,meta)=>{
+  if(meta.tool==='durumari_secret_status'&&source.kind==='target_approval')return targetCard(source,meta);
   if(meta.tool==='durumari_secret_list')return source.items!==undefined&&!source.id?listCard(source,meta):source.id?listCard({items:[source]},meta,source):false;
   if(meta.tool==='durumari_secret_status'||meta.tool==='durumari_secret_request')return statusCard(source,meta);
   return false;

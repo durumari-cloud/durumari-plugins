@@ -117,6 +117,7 @@ Context의 검색·읽기·저장·수정·이력·삭제·복원은 노출된 �
 | --- | --- | --- |
 | Context 목록·검색·한 문서 전문 | `durumari_context_browser` | `durumari_resource_status` |
 | 선택한 자료를 현재 프로젝트로 가져오기 | `durumari_context_import` | `durumari_resource_status` |
+| 에이전트가 읽은 Notion 페이지를 검토 화면으로 넘기기 | `durumari_notion_import_prepare` | `durumari_resource_status` |
 | 파일 목록·업로드·교체·제거 | `durumari_files_browser` (`browse` 또는 `manage`) | `durumari_resource_status` |
 | 검토 요청 조회·응답·처리 | `durumari_reviews_browser` (`browse` 또는 `manage`) | `durumari_resource_status` |
 | 비밀값 관리 | `durumari_secret_browser` | 안전한 참조·상태만 `durumari_resource_status` |

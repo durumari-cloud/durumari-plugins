@@ -10,6 +10,7 @@ reassembled only when the digest matches.
 import base64
 import hashlib
 import json
+import os
 import time
 from typing import Any
 
@@ -306,3 +307,211 @@ class SecretCache:
         for secret_id in list(entries):
             self.forget(secret_id)
         return len(entries)
+
+
+# `secret put` outbox ---------------------------------------------------------------------
+
+OUTBOX = "DURUMARI.SecretPutOutbox.v1"
+OUTBOX_ALGORITHM = "X25519-HKDF-SHA256-AES256GCM-outbox-v1"
+OUTBOX_SECONDS = 3 * 86_400
+OUTBOX_MAX_RECORDS = 50
+
+
+class PutOutbox:
+    """Issued values a `secret put` could not register, sealed until `--resume`.
+
+    Each record is sealed to this computer's outbox key (X25519, kept in the OS
+    credential store next to it) with a one-time ephemeral key; the value-free header
+    (names, request keys, expiry) is bound as associated data, so a header cannot be
+    swapped onto another record's ciphertext or have its expiry extended. Records expire
+    after `OUTBOX_SECONDS`; `purge()` deletes expired ones and returns their headers so
+    the caller can say what was discarded. Nothing is ever written to a file.
+    """
+
+    def __init__(self, *, store: Any = None) -> None:
+        try:
+            self.store = store if store is not None else os_store()
+        except AdapterError:
+            raise
+        except Exception:
+            raise AdapterError("protected_store_unavailable") from None
+
+    # Key ---------------------------------------------------------------------------------
+
+    def _private(self, *, create: bool) -> x25519.X25519PrivateKey | None:
+        try:
+            raw = self.store.get_password(OUTBOX, "key")
+        except Exception:
+            raise AdapterError("secret_outbox_unavailable") from None
+        if raw:
+            try:
+                return x25519.X25519PrivateKey.from_private_bytes(
+                    base64.b64decode(raw, validate=True)
+                )
+            except ValueError:
+                raise AdapterError("secret_outbox_invalid") from None
+        if not create:
+            return None
+        key = x25519.X25519PrivateKey.generate()
+        try:
+            self.store.set_password(
+                OUTBOX, "key", base64.b64encode(key.private_bytes_raw()).decode()
+            )
+        except Exception:
+            raise AdapterError("secret_outbox_unavailable") from None
+        return key
+
+    @staticmethod
+    def _aead_key(shared: bytes, header: dict[str, Any]) -> bytes:
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+        return HKDF(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=None,
+            info=(OUTBOX_ALGORITHM + ":" + str(header["record_id"])).encode(),
+        ).derive(shared)
+
+    @staticmethod
+    def _aad(header: dict[str, Any]) -> bytes:
+        return json.dumps(header, sort_keys=True, separators=(",", ":")).encode()
+
+    # Index -------------------------------------------------------------------------------
+
+    def entries(self) -> dict[str, dict[str, Any]]:
+        """Value-free headers by record ID."""
+        try:
+            raw = get_blob(self.store, OUTBOX, "index")
+        except Exception:
+            raise AdapterError("secret_outbox_unavailable") from None
+        if not raw:
+            return {}
+        try:
+            value = json.loads(raw)
+            entries = value.get("entries") if isinstance(value, dict) else None
+            return {
+                str(key): item for key, item in (entries or {}).items() if isinstance(item, dict)
+            }
+        except ValueError:
+            return {}
+
+    def _save_index(self, entries: dict[str, dict[str, Any]]) -> None:
+        try:
+            if entries:
+                put_blob(self.store, OUTBOX, "index", json.dumps({"entries": entries}))
+            else:
+                delete_blob(self.store, OUTBOX, "index")
+        except AdapterError:
+            raise
+        except Exception:
+            raise AdapterError("secret_outbox_unavailable") from None
+
+    # Records -----------------------------------------------------------------------------
+
+    def seal(self, header: dict[str, Any], secret: dict[str, Any]) -> None:
+        """Store (or replace) one record; `header` must carry `record_id` and `expires_at`."""
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        record_id = str(header["record_id"])
+        entries = self.entries()
+        if record_id not in entries and len(entries) >= OUTBOX_MAX_RECORDS:
+            raise AdapterError("secret_outbox_full")
+        recipient = self._private(create=True)
+        assert recipient is not None
+        ephemeral = x25519.X25519PrivateKey.generate()
+        key = self._aead_key(ephemeral.exchange(recipient.public_key()), header)
+        nonce = os.urandom(12)
+        plaintext = json.dumps(secret).encode()
+        try:
+            ciphertext = AESGCM(key).encrypt(nonce, plaintext, self._aad(header))
+        finally:
+            del plaintext, key
+        record = {
+            "algorithm": OUTBOX_ALGORITHM,
+            "header": header,
+            "ephemeral_key": base64.b64encode(ephemeral.public_key().public_bytes_raw()).decode(),
+            "nonce": base64.b64encode(nonce).decode(),
+            "ciphertext": base64.b64encode(ciphertext).decode(),
+        }
+        try:
+            put_blob(self.store, OUTBOX, "record:" + record_id, json.dumps(record))
+        except AdapterError:
+            raise
+        except Exception:
+            raise AdapterError("secret_outbox_unavailable") from None
+        entries[record_id] = header
+        self._save_index(entries)
+
+    def open(self, record_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The header and the unsealed secret; expired or altered records are refused."""
+        from cryptography.exceptions import InvalidTag
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        try:
+            raw = get_blob(self.store, OUTBOX, "record:" + record_id)
+        except Exception:
+            raise AdapterError("secret_outbox_unavailable") from None
+        recipient = self._private(create=False)
+        if raw is None or recipient is None:
+            raise AdapterError("secret_outbox_missing")
+        try:
+            record = json.loads(raw)
+            header = record["header"]
+            if (
+                record.get("algorithm") != OUTBOX_ALGORITHM
+                or not isinstance(header, dict)
+                or header.get("record_id") != record_id
+            ):
+                raise ValueError
+            if float(header["expires_at"]) <= time.time():
+                raise AdapterError("secret_outbox_expired")
+            ephemeral = x25519.X25519PublicKey.from_public_bytes(
+                base64.b64decode(record["ephemeral_key"], validate=True)
+            )
+            key = self._aead_key(recipient.exchange(ephemeral), header)
+            plaintext = AESGCM(key).decrypt(
+                base64.b64decode(record["nonce"], validate=True),
+                base64.b64decode(record["ciphertext"], validate=True),
+                self._aad(header),
+            )
+            secret = json.loads(plaintext)
+            del plaintext, key
+            if not isinstance(secret, dict):
+                raise ValueError
+        except AdapterError:
+            raise
+        except (ValueError, KeyError, TypeError, InvalidTag):
+            raise AdapterError("secret_outbox_invalid") from None
+        return header, secret
+
+    def discard(self, record_id: str) -> None:
+        entries = self.entries()
+        try:
+            delete_blob(self.store, OUTBOX, "record:" + record_id)
+        except AdapterError:
+            raise
+        except Exception:
+            raise AdapterError("secret_outbox_unavailable") from None
+        if entries.pop(record_id, None) is not None:
+            self._save_index(entries)
+        if not entries:
+            # Nothing left to open: the outbox key goes too.
+            try:
+                drop(self.store, OUTBOX, "key")
+            except AdapterError:
+                pass
+
+    def purge(self, now: float | None = None) -> list[dict[str, Any]]:
+        """Delete expired (or unreadable-header) records; return their value-free headers."""
+        now = time.time() if now is None else now
+        expired = []
+        for record_id, header in self.entries().items():
+            try:
+                alive = float(header.get("expires_at", 0)) > now
+            except (TypeError, ValueError):
+                alive = False
+            if not alive:
+                self.discard(record_id)
+                expired.append(header)
+        return expired

@@ -29,7 +29,8 @@ async def test_a_client_with_boards_lists_three_tools_and_forwards_actions():
         assert BOARDS <= set(tools)
         assert tools["durumari_board_read"].annotations.read_only_hint is True
         assert tools["durumari_board_delete"].annotations.destructive_hint is True
-        assert tools["durumari_board_edit"].annotations.destructive_hint is False
+        # operate/batch with value=null removes an object.
+        assert tools["durumari_board_edit"].annotations.destructive_hint is True
         edit = tools["durumari_board_edit"].input_schema["properties"]["action"]
         assert set(edit["enum"]) == {"create", "operate", "batch", "upload_image", "save_context"}
         # Live cursors stay on the web screen.

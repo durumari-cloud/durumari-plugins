@@ -13,6 +13,11 @@ def runtime_version() -> str:
         return "0+unknown"
 
 
+def user_agent() -> str:
+    """Name this client: a proxy in front of the server may refuse urllib's default."""
+    return "durumari-mcp/" + runtime_version()
+
+
 def server_release(value: dict[str, Any]) -> dict[str, Any] | None:
     """Keep only the public, bounded fields of ``/api/v2/release``."""
     release, api = value.get("release_id"), value.get("context_api")

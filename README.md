@@ -5,8 +5,8 @@ Context, decisions, work logs, Skills and secret references for coding Agents an
 hosts, over standard MCP and a local CLI.
 
 One plugin, several hosts. The same skills and runtime serve Claude Code, Codex, Cursor,
-Gemini CLI, GitHub Copilot CLI and OpenCode; Chat hosts (Claude, ChatGPT) use the remote
-MCP server with OAuth.
+Gemini CLI, Grok Build, GitHub Copilot CLI and OpenCode; Chat hosts (Claude, ChatGPT) use
+the remote MCP server with OAuth.
 
 ## Install
 
@@ -47,13 +47,21 @@ Antigravity:
 agy plugin install https://github.com/durumari-cloud/durumari-plugins/tree/main/hosts/antigravity
 ```
 
+Grok Build (xAI `grok` CLI, beta): the one-line installer copies the plugin to
+`~/.grok/plugins/durumari` when it finds `grok` (or name it: `sh -s -- --client grok`).
+It also adds `durumari` to `[plugins] enabled` in `~/.grok/config.toml`, because Grok keeps a
+copied plugin off until it is named there; no other line of that file changes.
+In a project, ask Grok to connect Durumari; it writes `.grok/config.toml` and
+`.grok/skills/durumari-context` for that folder, and Grok runs project MCP servers only
+after you trust the folder with `/hooks-trust`.
+
 ## Update
 
 Ask the Agent to update Durumari (the `durumari-update` skill), or run:
 
 ```sh
 python3 <plugin>/scripts/durumari_plugin.py update --check
-python3 <plugin>/scripts/durumari_plugin.py update --client <claude|codex|cursor|gemini>
+python3 <plugin>/scripts/durumari_plugin.py update --client <claude|codex|cursor|gemini|grok>
 ```
 
 An update keeps every project connection, login and pending write. Restart the host
@@ -67,7 +75,7 @@ marketplace flow first.
 | `gemini-extension.json` | Root Gemini CLI extension manifest pairing `skills/` with remote MCP |
 | `skills/` | The one copy of every skill the Agent plugin ships |
 | `mcp/` | `durumari-mcp`: the Python MCP server, CLI, updater and installers (`mcp/bootstrap/`) |
-| `hosts/agent/` | Claude Code, Codex, Cursor, Gemini and Copilot manifests plus the plugin launcher |
+| `hosts/agent/` | Claude Code, Codex, Cursor, Gemini and Copilot manifests plus the plugin launcher (Grok Build reads the Claude Code manifest) |
 | `hosts/antigravity/` | Standalone Antigravity Marketplace plugin (`plugin.json`, `mcp_config.json`, `assets/logo.svg`) |
 | `hosts/claude-public/` | The Claude remote-MCP plugin |
 | `hosts/chat/` | The ChatGPT plugin (the registered app ID is a build input, never committed) |

@@ -237,10 +237,23 @@ def register_web_surface_tools(
         )
 
     both = ["context:read", "context:write"]
-    register(durumari_web_publication, title="Web publication", required_scopes=both)
+    # Public pages are read by anyone on the web and by search engines; page_pin changes
+    # one directly and the publish actions end, after a person approves, on the open web.
+    register(
+        durumari_web_publication,
+        title="Web publication",
+        required_scopes=both,
+        open_world=True,
+    )
     register(durumari_context_reference, title="Shared documents", required_scopes=both)
     register(durumari_space_page, title="Space pages", required_scopes=both)
-    register(durumari_skill_package, title="Skill packages", required_scopes=both)
+    # import_npm downloads the package from https://registry.npmjs.org.
+    register(
+        durumari_skill_package,
+        title="Skill packages",
+        required_scopes=both,
+        open_world=True,
+    )
     register(
         durumari_secret_admin,
         read=True,

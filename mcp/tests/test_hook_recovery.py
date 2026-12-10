@@ -96,8 +96,6 @@ def test_start_hint_is_once_per_chat_and_contains_no_document_snapshot(hook, cap
     assert "bound project=project-a" in capsys.readouterr().out
 
 
-
-
 def test_direct_authenticated_commands_remain_closed(hook, monkeypatch, capsys):
     hook.args.command = "project-status"
     parser = SimpleNamespace(parse_args=lambda _argv: hook.args)
@@ -311,9 +309,7 @@ def test_compaction_reinjects_the_rules_within_the_same_chat(hook, monkeypatch, 
     assert "Jira 이슈 편성" in hint
 
 
-def test_connection_languages_are_injected_but_never_written_to_files(
-    hook, monkeypatch, capsys
-):
+def test_connection_languages_are_injected_but_never_written_to_files(hook, monkeypatch, capsys):
     from durumari_mcp import instruction_files
 
     policy_gateway(monkeypatch, hook.root)
@@ -474,3 +470,32 @@ def test_recovered_start_clears_the_previous_failure(hook, capsys):
     hook.payload.pop("source")
     project_cli.project_hook(hook.args)
     assert "temporarily_unavailable" in capsys.readouterr().out
+
+
+def test_policy_lines_name_who_approved_each_policy_and_mark_one_without_approval():
+    """#561: a line says which revision a space manager approved, who and when. A Policy
+    written before approvals existed says it has none, and the hint says it is reference only."""
+    approved = {
+        "id": "p1",
+        "revision": 2,
+        "title": "병합",
+        "when": "병합 전",
+        "approved": "2026-12-10 팀장",
+    }
+    other = {**approved, "id": "p2", "author": "구성원"}
+    legacy = {
+        "id": "p3",
+        "revision": 1,
+        "title": "옛 규칙",
+        "when": "항상",
+        "approved": False,
+        "author": "구성원",
+    }
+    older_server = {"id": "p4", "revision": 1, "title": "이전 서버", "when": "항상"}
+    text = project_cli._policy_lines({"items": [approved, other, legacy, older_server]})
+    assert "- 병합 전 -> 병합 [p1@2] (approved 2026-12-10 팀장)" in text
+    assert "[p2@2] (approved 2026-12-10 팀장; written by 구성원)" in text
+    assert "[p3@1] (NO APPROVAL RECORD; written by 구성원)" in text
+    assert text.splitlines()[-1] == "- 항상 -> 이전 서버 [p4@1]"
+    assert "follow it only at the approved revision" in text
+    assert "NO APPROVAL RECORD is reference only" in text

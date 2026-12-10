@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from durumari_mcp import instruction_files, opencode_config
+from durumari_mcp import grok_config, instruction_files, opencode_config
 from durumari_mcp.config_json import load as load_json
 from durumari_mcp.config_json import masked as mask_json_comments
 from durumari_mcp.config_json import render as render_json
@@ -26,9 +26,11 @@ from durumari_mcp.project_credentials import ProjectProfile
 from durumari_mcp.server_aliases import identity as server_identity
 from durumari_mcp.server_aliases import same_server
 
-AGENTS = ["codex", "claude", "cursor", "gemini", "antigravity", "opencode", "copilot"]
-# Experimental hosts are configured only when explicitly selected.
-DEFAULT_AGENTS = [agent for agent in AGENTS if agent != "copilot"]
+AGENTS = ["codex", "claude", "cursor", "gemini", "antigravity", "opencode", "copilot", "grok"]
+# Experimental hosts are configured only when explicitly selected. Grok Build (beta) also
+# reads the project .mcp.json and CLAUDE.md/AGENTS.md a default connection writes, so its
+# own .grok files are written only when a Grok session asks (`--agents grok`).
+DEFAULT_AGENTS = [agent for agent in AGENTS if agent not in {"copilot", "grok"}]
 JSON_FILES = {
     "claude": (".mcp.json", "mcpServers"),
     "cursor": (".cursor/mcp.json", "mcpServers"),
@@ -51,6 +53,8 @@ IGNORES = [
     "/opencode.json",
     "/opencode.jsonc",
     "/" + opencode_config.SKILL_PATH,
+    "/" + grok_config.CONFIG_PATH,
+    "/" + grok_config.SKILL_PATH,
     "/.durumari/",
     "*.durumari-backup-*",
 ]
@@ -307,8 +311,9 @@ def bound_agents(root: Path, name: str) -> list[str]:
         if agent in agents:
             continue
         try:
-            if agent == "codex":
-                path = inside(root, root / ".codex/config.toml")
+            if agent in {"codex", "grok"}:
+                file_name = ".codex/config.toml" if agent == "codex" else grok_config.CONFIG_PATH
+                path = inside(root, root / file_name)
                 text = path.read_text(encoding="utf-8") if path.exists() else ""
                 servers = tomllib.loads(text).get("mcp_servers", {})
             else:
@@ -408,6 +413,22 @@ def install_binding(
             else:
                 skill_state = "kept_existing"  # Never overwrite a user's own skill.
             extra["opencode"] = {"config": fmt, "basis": basis, "skill": skill_state}
+        elif agent == "grok":
+            path = inside(root, root / grok_config.CONFIG_PATH)
+            current = path.read_text(encoding="utf-8") if path.exists() else ""
+            grok_config.parse(current)  # A damaged file is the user's to repair, never ours.
+            current = remove_codex_block(current).rstrip()
+            entry = grok_config.table(SERVER, args)
+            files[grok_config.CONFIG_PATH] = current + "\n" + entry if current else entry.lstrip()
+            skill = inside(root, root / grok_config.SKILL_PATH)
+            text = skill.read_text(encoding="utf-8") if skill.exists() else None
+            if text is None or grok_config.SKILL_MARKER in text:
+                files[grok_config.SKILL_PATH] = grok_config.packaged_skill()
+                skill_state = "managed"
+            else:
+                skill_state = "kept_existing"  # Never overwrite a user's own skill.
+            # Project MCP servers run only once the person trusts this folder in Grok.
+            extra["grok"] = {"skill": skill_state, "trust_required": True}
         else:
             path_name, key = settings_path(root, agent)
             current_json = json_file(root, path_name)
@@ -560,6 +581,18 @@ def remove_binding(profile: ProjectProfile, name: str) -> dict[str, list[str]]:
             if opencode_config.take_entry(current, SERVER, lambda e: owned(e, name)):
                 files[path_name] = json_output(root, path_name, current)
             skill = opencode_config.skill_removal(root)
+            if skill:
+                files[skill] = None
+        elif agent == "grok":
+            path = inside(root, root / grok_config.CONFIG_PATH)
+            if path.exists():
+                original = path.read_text(encoding="utf-8")
+                grok_config.parse(original)
+                text = remove_codex_block(original, profile=name)
+                if text != original:
+                    text = text.rstrip() + "\n" if text.strip() else ""
+                    files[grok_config.CONFIG_PATH] = text
+            skill = grok_config.skill_removal(root)
             if skill:
                 files[skill] = None
         elif agent in JSON_FILES:
