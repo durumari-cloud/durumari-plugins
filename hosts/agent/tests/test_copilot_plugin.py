@@ -37,6 +37,7 @@ def test_root_manifest_follows_agent_plugins_1_0():
 def test_skills_are_immediate_subdirectories_with_skill_md():
     skills = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md"))
     assert skills == [
+        "durumari-app-map",
         "durumari-connect",
         "durumari-context",
         "durumari-migrate",

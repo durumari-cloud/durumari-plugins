@@ -130,7 +130,8 @@ def build_parser() -> Parser:
         release = subcommands.add_parser(name, help="Install or update the public native plugin")
         release.add_argument("--server")
         release.add_argument(
-            "--client", choices=["codex", "claude", "both", "cursor", "gemini", "antigravity"]
+            "--client",
+            choices=["codex", "claude", "both", "cursor", "gemini", "antigravity", "grok"],
         )
         release.add_argument("--check", action="store_true")
         release.add_argument("--status", action="store_true")
@@ -351,6 +352,18 @@ def main() -> None:
         reconfigure(encoding="utf-8", errors="backslashreplace")
     # No dependency debug logging or input/response exception tracebacks.
     logging.disable(logging.CRITICAL)
+    if sys.argv[1:2] == ["secret-guard"]:
+        # Runs before every shell command: standard library only, no parser build, and
+        # it always answers (fail-open on its own errors, see secret_guard_hook).
+        from durumari_mcp.secret_guard_hook import main as secret_guard
+
+        raise SystemExit(secret_guard(sys.argv[2:]))
+    if sys.argv[1:2] == ["account-hook"]:
+        # The account plugin's SessionStart(compact) hook (#306): fixed arguments, no parser
+        # build, and it always exits 0 with either a summary or nothing.
+        from durumari_mcp.account_hook import main as account_hook
+
+        raise SystemExit(account_hook(sys.argv[2:]))
     args: Any = None
     try:
         hook = sys.argv[1:2] == ["project-hook"]
@@ -414,6 +427,23 @@ def main() -> None:
                     file=sys.stderr,
                 )
             print(shlex.join(command), file=sys.stderr)
+        elif str(error) in {
+            "workspace_out_of_scope",
+            "ambiguous_legacy_state_requires_review",
+        } and sys.argv[1:2] != ["project-hook"]:
+            # Stored and current paths and the command that recovers (durumari#260); a
+            # hook keeps its own notice.
+            from durumari_mcp import scope_guidance
+
+            lines = (
+                scope_guidance.workspace_lines(args)
+                if str(error) == "workspace_out_of_scope"
+                else scope_guidance.legacy_lines(args)
+            )
+            # An old CLI lacks later recovery paths: name the update before anything else.
+            outdated = scope_guidance.update_line(args)
+            for line in ([outdated] if outdated else []) + lines:
+                print(line, file=sys.stderr)
         elif str(error) == "workspace_not_found":
             print(
                 "선택한 작업 폴더가 없습니다. 경로를 확인하거나 폴더를 만든 뒤 "

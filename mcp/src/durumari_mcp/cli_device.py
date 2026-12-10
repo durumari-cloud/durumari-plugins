@@ -33,6 +33,7 @@ from pydantic import SecretStr
 
 from durumari_mcp.credentials import AdapterError, os_store
 from durumari_mcp.secret_cache import DeviceKeys, digest
+from durumari_mcp.server_aliases import request_origin
 
 SERVICE = "DURUMARI.CliDevice.v1"
 DOMAIN = "durumari-cli-device-v1"
@@ -242,10 +243,14 @@ def approve(
     out = out if out is not None else sys.stderr
     _, keys = store.keys()
     public = keys.public()
+    # The store keeps the origin the device was made with (its OS credential entry); the
+    # person is sent to the host the server announces, as requests are, so a device made
+    # with durumari.kr opens app.durumari.cloud (#346).
+    browser = request_origin(store.origin)
     if opener is None and not can_open_browser():
         print(
             "두루마리: 이 컴퓨터의 CLI 승인이 필요합니다. 브라우저를 열 수 없는 터미널이므로 "
-            f"{store.origin} 의 비밀값 화면 > 기기 설정에서 '기기 추가 코드 만들기'로 "
+            f"{browser} 의 비밀값 화면 > 기기 설정에서 '기기 추가 코드 만들기'로 "
             "코드를 받은 뒤 `durumari-mcp device add`를 실행해 주세요.",
             file=out,
         )
@@ -270,7 +275,7 @@ def approve(
         }
         if summary:
             query["summary"] = summary[:80]
-        url = store.origin + ROOT + "/authorize?" + urlencode(query)
+        url = browser + ROOT + "/authorize?" + urlencode(query)
         print(
             "두루마리: 이 컴퓨터의 CLI 승인이 필요해 브라우저를 엽니다.\n"
             f"  기기 확인 코드: {device_code(public)}\n"
@@ -375,7 +380,7 @@ class DeviceGateway:
         return ROOT + "/secrets?" + urlencode(query)
 
     def item_path(self, kind: str, item_id: str) -> str:
-        if kind not in {"secrets", "operations"} or not re.fullmatch(ID, item_id):
+        if kind not in {"secrets", "operations", "secret-keys"} or not re.fullmatch(ID, item_id):
             raise AdapterError("invalid_project_operation")
         return f"{ROOT}/{kind}/{item_id}?" + urlencode({"project_id": self.project_id})
 
@@ -389,8 +394,9 @@ class DeviceGateway:
     ) -> dict[str, Any]:
         if not re.fullmatch(
             re.escape(ROOT)
-            + r"/(?:current|challenges|deliveries|secrets(?:/[a-f0-9-]{36})?"
-            + r"|operations/[a-f0-9-]{36}|skills"
+            + r"/(?:current|challenges|deliveries|accounts|secrets(?:/[a-f0-9-]{36})?"
+            + r"|targets/[a-f0-9-]{36}"
+            + r"|operations/[a-f0-9-]{36}|skills|secret-keys(?:/[a-f0-9-]{36})?"
             + r"|skill-devices(?:/[a-f0-9-]{36}/(?:challenges|deliveries))?)",
             path.split("?", 1)[0],
         ):

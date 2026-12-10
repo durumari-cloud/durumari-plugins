@@ -57,6 +57,9 @@ class Step(_Input):
 
     kind: Literal["approval", "agreement"]
     user_ids: Annotated[list[Uuid], Field(min_length=1, max_length=LINE_PEOPLE)]
+    # "웹 확정 필수" (#304): this step's people decide on the web only, not via an Agent.
+    # Left out unless set, so a server without the option reads the line as before.
+    web_confirmation_required: bool | None = None
 
     @model_validator(mode="after")
     def one_approver(self) -> "Step":
@@ -196,6 +199,7 @@ def register_request_tools(
         approval_line: ordered steps, each {kind: "agreement", user_ids: [1-20 agreers]}
         or {kind: "approval", user_ids: [one approver]}; the last step is an approval.
         Each person once, at most 20 people and 10 steps. cc_ids are notified only.
+        web_confirmation_required: true on a step means its people decide on the web only.
         Ids come from durumari_request_participants; you may be on your own line.
         Each item moves step by step; a reject returns it to you to revise, restarting
         at step 1. Earlier approver_id/reviewers are converted (required reviewers agree
@@ -350,8 +354,10 @@ def register_request_tools(
         reason instead of choice. Preserve the person's exact scope and conditions;
         never choose autonomously or promote a note. user_instruction is a caller
         declaration, not cryptographic proof of human input. The server checks the
-        turn, evidence and line, and records Agent delegation. A choice grants no new
-        execution, merge or Live authority. Retry with the same key and payload.
+        turn, evidence and line, and records Agent delegation. A step marked
+        web_confirmation_required is refused (web_confirmation_required): give the person
+        the web link. A choice grants no new execution, merge or Live authority. Retry
+        with the same key and payload.
         """
         body = _body(
             request_key=request_key, request_id=request_id, base_revision=base_revision,

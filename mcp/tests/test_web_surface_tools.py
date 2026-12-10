@@ -38,6 +38,9 @@ def test_every_tool_registers_with_its_units():
         "context:read",
         "context:write",
     ]
+    # Public web pages and the npm registry are outside systems.
+    assert options["durumari_web_publication"]["open_world"] is True
+    assert options["durumari_skill_package"]["open_world"] is True
 
 
 def test_calls_send_only_what_was_given():

@@ -35,6 +35,7 @@ WRITE_TITLES = {
     "durumari_skill_publish": "Publish a Skill version",
     "durumari_skill_update": "Update a Skill",
     "durumari_skill_select": "Select a Skill version",
+    "durumari_skill_adopt": "Record a person's answer to a shared Skill",
     "durumari_skill_delete": "Delete a Skill",
     "durumari_skill_link": "Link a secret to a Skill",
     "durumari_skill_unlink": "Unlink a secret from a Skill",
@@ -402,6 +403,8 @@ def register_skill_tools(
             `requirements` must match durumari.json when both are given. The Skill reads
             values only via `durumari-mcp project-skills run --skill <name> -- <cmd>`.
             Account writes need a stable request_key, reused only for the same payload.
+            A new Skill is visible only to its uploader: then ask the person whether to
+            share it with the team (durumari_skill_share, read_policy=members).
             """
             body = {
                 "name": name,
@@ -457,6 +460,32 @@ def register_skill_tools(
                     project_ref,
                 )
             )
+
+        def durumari_skill_adopt(
+            skill_id: Id,
+            decision: Literal["accept", "decline"],
+            project_ref: ProjectRef | None = None,
+        ) -> dict[str, Any]:
+            """Record the person's own answer to a shared Skill offer.
+
+            Call only after the person answered in this conversation; never decide for
+            them. Offers are in durumari_project_status skill_offers. Accepted Skills
+            then appear under adopted_skills in every Agent of this person; a decline
+            stops the offer. Nothing is installed, executed or granted by this call.
+            Repeating the same answer is safe.
+            """
+            def adopt() -> dict[str, Any]:
+                target = selected(project_ref)
+                row = dict(
+                    target.request(
+                        path(skill_id, "/adoption"), {"decision": decision}, method="PATCH"
+                    )
+                )
+                if row.get("skill_id") != skill_id:
+                    raise AdapterError("skill_scope_mismatch")
+                return scoped(row, target)
+
+            return safe(adopt)
 
         def durumari_skill_delete(
             skill_id: Id,
@@ -531,6 +560,7 @@ def register_skill_tools(
             durumari_skill_publish,
             durumari_skill_update,
             durumari_skill_select,
+            durumari_skill_adopt,
             durumari_skill_delete,
             durumari_skill_link,
             durumari_skill_unlink,

@@ -16,6 +16,10 @@ LOG_LEVEL=info
   `--template`, `--output`, `--force` (overwrite) and `--offline` (cache only) adjust it.
 - Prefer `durumari-mcp secret run --template .env.durumari -- <command>`: it injects the
   same references into one process without writing a file.
+- Never `source .env` (or `set -a; . ./.env`) and never load it with a loader that runs
+  command substitution: give the program the file, or use `secret run`. A value that
+  would need double quotes and also holds `$` or a backtick is refused with
+  `env_value_unsafe` (names only, no file written); use `secret run` for it.
 
 Rules:
 

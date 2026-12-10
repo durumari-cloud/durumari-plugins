@@ -1,6 +1,6 @@
 [project]
 name = "durumari-mcp"
-version = "0.4.106"
+version = "0.4.154"
 description = "Project-bound Cloud Context for Agents over MCP and CLI"
 requires-python = ">=3.12"
 dependencies = [

@@ -1,0 +1,5 @@
+interface:
+  display_name: "두루마리 앱 지도"
+  short_description: "코드 구조를 근거와 함께 공유 문서로"
+policy:
+  allow_implicit_invocation: true

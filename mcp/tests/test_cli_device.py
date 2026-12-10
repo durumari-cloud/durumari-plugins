@@ -1,6 +1,7 @@
 """This computer's CLI device: what is stored, what is chosen and what is never asked."""
 
 import argparse
+import io
 import json
 from pathlib import Path
 
@@ -201,3 +202,41 @@ def test_summary_never_carries_more_than_the_command_line(tmp_path):
     put.secret_action = "put"
     assert secret_cli.summary_of(put) == "secret put"
     assert json.dumps(secret_cli.summary_of(put))
+
+
+def test_a_device_made_with_the_former_host_is_approved_on_the_announced_host(monkeypatch):
+    """#346: the approval page opens on the host the server announces (durumari.cloud), while
+    the device keeps the OS credential entry it was made with, so nothing is approved twice."""
+    import threading
+    import urllib.request
+    from urllib.parse import parse_qs, urlsplit
+
+    from durumari_mcp import server_aliases
+    from durumari_mcp.secret_cache import digest
+
+    monkeypatch.delenv("SSH_TTY", raising=False)
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    monkeypatch.setattr(
+        server_aliases, "fetch_app_origin", lambda host: "https://app.durumari.cloud"
+    )
+    backing = Store()
+    store = cli_device.DeviceStore("https://durumari.kr", store=backing)
+    opened = []
+
+    def opener(url):
+        opened.append(url)
+        query = parse_qs(urlsplit(url).query)
+        callback = (
+            f"http://127.0.0.1:{query['redirect_port'][0]}/callback?state={query['state'][0]}"
+            "&code=" + "c" * 32
+        )
+        threading.Thread(target=lambda: urllib.request.urlopen(callback, timeout=5).read()).start()
+        return True
+
+    cli_device.approve(Transport(), store, opener=opener, wait=10, out=io.StringIO())
+    assert opened and opened[0].startswith(
+        "https://app.durumari.cloud" + cli_device.ROOT + "/authorize?"
+    )
+    assert "durumari.kr" not in opened[0]
+    assert store.signed_in()
+    assert set(backing.items) == {(cli_device.SERVICE, digest("https://durumari.kr"))}

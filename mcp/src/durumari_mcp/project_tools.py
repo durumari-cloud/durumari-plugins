@@ -37,10 +37,22 @@ def register_project_tools(
         return safe(start)
 
     def durumari_project_catalog(
-        conversation_ref: Reference | None = None,
-        cloud_id: Reference | None = None,
-        query: Annotated[str | None, Field(max_length=100)] = None,
-        after: Annotated[str | None, Field(max_length=256)] = None,
+        conversation_ref: Annotated[
+            Reference | None,
+            Field(description="Optional conversation reference to include current selection."),
+        ] = None,
+        cloud_id: Annotated[
+            Reference | None,
+            Field(description="Optional cloud UUID filter."),
+        ] = None,
+        query: Annotated[
+            str | None,
+            Field(max_length=100, description="Optional space or cloud name filter."),
+        ] = None,
+        after: Annotated[
+            str | None,
+            Field(max_length=256, description="Pagination cursor from a prior catalog call."),
+        ] = None,
     ) -> CallToolResult:
         """Browse accessible clouds/spaces; follow the returned cursor.
 

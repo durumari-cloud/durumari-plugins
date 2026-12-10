@@ -35,7 +35,9 @@ def register_import_tools(
         The person supplies and selects source material. This does not retrieve a
         host's inaccessible chat history. Sources remain intact; duplicates are
         skipped by default. Open browser_url and recover verified created IDs with
-        durumari_resource_status. Pending is not completion.
+        durumari_resource_status. Pending is not completion. If this agent has a
+        Notion MCP and durumari_notion_import_prepare is listed, hand the pages over
+        with that tool instead.
         """
         body = {
             "project_ref": project_ref,

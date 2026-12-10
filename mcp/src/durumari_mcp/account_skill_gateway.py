@@ -343,6 +343,22 @@ class AccountSkillGateway:
                     body={"project_ref": self._ref(), "path": suffix, "query": typed_query},
                 )
             )
+        adopted = re.fullmatch(r"/(" + UUID + r")/adoption", suffix)
+        if method == "PATCH" and adopted and not parsed.query and isinstance(body, dict):
+            # The person's own answer: an idempotent upsert without a receipt or request key.
+            if set(body) != {"decision"} or body["decision"] not in {"accept", "decline"}:
+                raise AdapterError("invalid_skill_request")
+            _ = self.project_id
+            return dict(
+                self._account.request(
+                    ACCOUNT_ROOT + "/adoption",
+                    body={
+                        "project_ref": self._ref(),
+                        "skill_id": adopted[1],
+                        "decision": body["decision"],
+                    },
+                )
+            )
         installed = re.fullmatch(r"/(" + UUID + r")/installations", suffix)
         if method == "POST" and installed and not parsed.query and isinstance(body, dict):
             if set(body) != {"client", "version", "sha256"}:

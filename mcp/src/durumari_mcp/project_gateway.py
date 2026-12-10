@@ -29,7 +29,7 @@ from durumari_mcp.project_credentials import (
 )
 from durumari_mcp.project_outbox import process_lock, state_root
 from durumari_mcp.server_aliases import request_origin
-from durumari_mcp.version_info import parse_version, runtime_version
+from durumari_mcp.version_info import parse_version, runtime_version, user_agent
 
 MAX_PROJECT_RESPONSE_BYTES = 1_048_576
 
@@ -225,6 +225,8 @@ class ProjectTransport:
         self.opener = build_opener(
             ProxyHandler({}), NoRedirect(), HTTPSHandler(context=ssl.create_default_context())
         )
+        # The Cloudflare proxy answers urllib's default User-Agent with 403 (error 1010).
+        self.opener.addheaders = [("User-Agent", user_agent())]
 
     def request(
         self,
@@ -625,11 +627,14 @@ class ProjectGateway:
                 route,
             )
             or re.fullmatch(
-                r"/api/v2/agent/secrets(?:/(?:operations(?:/[a-f0-9-]{36})?|[a-f0-9-]{36}))?", route
+                r"/api/v2/agent/secrets(?:/(?:operations(?:/[a-f0-9-]{36})?|keys(?:/[a-f0-9-]{36})?"
+                r"|[a-f0-9-]{36}))?",
+                route,
             )
             or re.fullmatch(
                 r"/api/v2/agent/secret-devices"
-                r"(?:/[a-f0-9-]{36}/(?:challenges|deliveries|target-exports))?",
+                r"(?:/[a-f0-9-]{36}/(?:challenges|deliveries|target-exports)"
+                r"|/targets/[a-f0-9-]{36})?",
                 route,
             )
         )

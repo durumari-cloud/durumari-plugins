@@ -162,7 +162,8 @@ def parser():
     update.add_argument("--status", action="store_true")
     update.add_argument("--server")
     update.add_argument(
-        "--client", choices=("codex", "claude", "cursor", "gemini", "antigravity", "both")
+        "--client",
+        choices=("codex", "claude", "cursor", "gemini", "antigravity", "grok", "both"),
     )
     account = commands.add_parser(
         "account-setup", help="Connect an account and register user MCP"
@@ -184,7 +185,9 @@ def parser():
         command.add_argument("--workspace", required=name != "connect")
         command.add_argument(
             "--client",
-            choices=("codex", "claude", "cursor", "gemini", "antigravity", "opencode", "copilot"),
+            choices=(
+                "codex", "claude", "cursor", "gemini", "antigravity", "opencode", "copilot", "grok"
+            ),
         )
         if name == "connect":
             command.add_argument("--server")

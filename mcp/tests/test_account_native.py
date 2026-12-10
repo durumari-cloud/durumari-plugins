@@ -481,10 +481,13 @@ def test_account_serve_uses_new_client_without_touching_context_binding(
     monkeypatch.setattr(
         account_cli,
         "create_context_server",
-        lambda client: created.append(client) or SimpleNamespace(
-            add_tool=lambda fn, **kwargs: registered.append(fn.__name__),
-            list_tools=None,
-            call_tool=None,
+        lambda client, local_sources=False, carry_saved_document=False: (
+            created.append((client, local_sources))
+            or SimpleNamespace(
+                add_tool=lambda fn, **kwargs: registered.append(fn.__name__),
+                list_tools=None,
+                call_tool=None,
+            )
         ),
     )
     # The stdio loop itself is `serve_stdio`.
@@ -493,7 +496,9 @@ def test_account_serve_uses_new_client_without_touching_context_binding(
     execute(
         build_parser().parse_args(["account-serve", "--profile", "personal", "--client", "codex"])
     )
-    assert len(created) == 1 and isinstance(created[0], AccountContextClient)
+    assert len(created) == 1 and isinstance(created[0][0], AccountContextClient)
+    # The local account server also offers the device-reading import tools (durumari#352).
+    assert created[0][1] is True
     assert len(served) == 1 and hasattr(served[0], "add_tool")
     assert registered == ["durumari_account_migration_verify"]
     assert not list(tmp_path.iterdir())

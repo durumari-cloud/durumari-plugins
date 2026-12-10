@@ -135,12 +135,26 @@ def mapping(pairs: list[str]) -> dict[str, str]:
     return result
 
 
+class UnsafeDotenvValue(ValueError):
+    """A value that no dotenv quoting keeps literal for every loader (#568)."""
+
+
 def quote(value: str) -> str:
-    """dotenv quoting: bare when safe, single quotes when literal, else escaped doubles."""
+    """dotenv quoting: bare when safe, single quotes when literal, else escaped doubles.
+
+    Double quotes are needed only for a value with `'`, LF or CR. A POSIX shell (and
+    Ruby dotenv) still expands `$` and backticks inside double quotes, so sourcing such
+    a `.env` would run `$(...)` or a backtick command on the reader's machine. Escaping
+    them (`\\$`) keeps the shell safe but leaves the backslash in the value for
+    python-dotenv and Node dotenv, so such a value is refused instead (#568): `secret
+    run` passes it without any file.
+    """
     if SAFE_VALUE.fullmatch(value):
         return value
     if "'" not in value and "\n" not in value and "\r" not in value:
         return "'" + value + "'"
+    if "$" in value or "`" in value:
+        raise UnsafeDotenvValue
     escaped = (
         value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r")
     )
@@ -149,11 +163,19 @@ def quote(value: str) -> str:
 
 def render(lines: list[Line], values: dict[str, str]) -> str:
     out = []
+    unsafe: list[str] = []
     for line in lines:
         if line.name is None:
             out.append(line.text)
-        else:
+            continue
+        try:
             out.append(f"{line.prefix}{line.key}={quote(values[line.name])}")
+        except UnsafeDotenvValue:
+            unsafe.append(line.name)
+    if unsafe:
+        out.clear()
+        # Names only, never a value; nothing is written.
+        raise SecretUseError("env_value_unsafe", unsafe)
     return "\n".join(out) + "\n"
 
 
@@ -317,6 +339,45 @@ def run_child(
     return 128 - code if code < 0 else code
 
 
+def agent_name() -> str:
+    """Which Agent runs this command, from the environment it sets; a hint, not a proof."""
+    if os.environ.get("CLAUDECODE"):
+        return "Claude Code"
+    if os.environ.get("CURSOR_AGENT"):
+        return "Cursor"
+    if any(key.startswith("CODEX_") for key in os.environ):
+        return "Codex"
+    return "터미널"
+
+
+def requester(workspace: Path) -> str:
+    # The working folder tells sessions apart (each worktree has its own name).
+    return agent_name() + " · " + (workspace.name or str(workspace))
+
+
+def repository_name(workspace: Path) -> str:
+    """`owner/repo` from the remote, without host or credentials; empty when unknown."""
+    try:
+        remote = subprocess.check_output(
+            ["git", "-C", str(workspace), "config", "--get", "remote.origin.url"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+        ).strip()
+    except (subprocess.CalledProcessError, OSError, ValueError):
+        return ""
+    path = remote.split("?", 1)[0].split("#", 1)[0]
+    path = path.split("://", 1)[-1].split("@", 1)[-1]
+    parts = [part for part in re.split(r"[/:]", path) if part][-2:]
+    return "/".join(parts).removesuffix(".git") if len(parts) == 2 else ""
+
+
+def scope_label(workspace: Path, scope: str | None) -> str:
+    if scope and scope.startswith("git:"):
+        return "git: " + (repository_name(workspace) or workspace.name)
+    return "folder: " + (workspace.name or str(workspace))
+
+
 def run_target(workspace: Path, command: list[str], scope: str | None = None) -> Target:
     args = command[1:] if command[:1] == ["--"] else command
     if not args:
@@ -325,7 +386,10 @@ def run_target(workspace: Path, command: list[str], scope: str | None = None) ->
     if sys.platform == "win32":
         name = re.sub(r"\.(exe|cmd|bat|com)$", "", name.lower())
     # A CLI device ties a target to the repository (`scope`), a folder connection to the folder.
-    return Target.of("run", scope or str(workspace), name)
+    where = scope or str(workspace)
+    return Target.of("run", where, name).described(
+        workspace=where, scope_label=scope_label(workspace, scope), requester=requester(workspace)
+    )
 
 
 def env_target(workspace: Path, output: Path, scope: str | None = None) -> Target:
@@ -333,7 +397,9 @@ def env_target(workspace: Path, output: Path, scope: str | None = None) -> Targe
         relative = output.relative_to(workspace).as_posix()
     except ValueError:
         relative = output.as_posix()
-    return Target.of("env", scope or str(workspace), relative)
+    return Target.of("env", scope or str(workspace), relative).described(
+        requester=requester(workspace)
+    )
 
 
 def references(args: Any, workspace: Path) -> tuple[dict[str, str], list[Line]]:
@@ -415,8 +481,10 @@ def execute_env(args: Any, gateway: Any, cache: Any, workspace: Path) -> None:
             offline=args.offline,
         )
         values, cached, offline = resolved.values, resolved.cached, resolved.offline
-    text = render(lines, values)
-    values.clear()
+    try:
+        text = render(lines, values)
+    finally:
+        values.clear()
     try:
         write_private(output, text)
     finally:

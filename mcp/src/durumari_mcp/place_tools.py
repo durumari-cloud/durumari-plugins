@@ -126,6 +126,7 @@ def register_place_tools(
             "member.groups",
             "everyone.view_all",
             "connection_policy.update",
+            "document.sharing",
         ],
         target_id: Id,
         params: dict[str, Any] | None = None,

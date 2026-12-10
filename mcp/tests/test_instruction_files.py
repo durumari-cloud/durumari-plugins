@@ -36,7 +36,10 @@ def test_user_text_is_kept_and_an_existing_import_is_not_repeated():
 
 def test_block_holds_only_durumaris_unchanging_default_contract():
     block = files.agents_block(PROJECT)
-    assert "Injected values take precedence over local docs, memory" in block
+    # #561: only Policies a space manager approved carry that weight.
+    assert "Injected values (approved Policies" in block
+    assert "take precedence over local docs, memory" in block
+    assert "no approval record is reference only" in block
     assert "tell the user what differs" in block
     assert "tell the user before dependent work" in block
     assert "absent folder hook notice alone does not mean account MCP is disconnected" in block

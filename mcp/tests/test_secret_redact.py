@@ -30,11 +30,7 @@ def test_stream_redactor_masks_raw_and_encoded_variants_across_chunk_boundaries(
     b64_url = base64.urlsafe_b64encode(TOKEN.encode("utf-8")).decode("ascii")
     b64_url_unpadded = b64_url.rstrip("=")
     url_upper = quote(TOKEN, safe="")
-    url_lower = (
-        url_upper.replace("%2F", "%2f")
-        .replace("%2B", "%2b")
-        .replace("%3D", "%3d")
-    )
+    url_lower = url_upper.replace("%2F", "%2f").replace("%2B", "%2b").replace("%3D", "%3d")
     url_plus = quote_plus(TOKEN)
     json_body = json.dumps(TOKEN)[1:-1]
 
@@ -119,3 +115,27 @@ def test_pump_stream_copies_and_redacts_in_memory_streams():
     output = sink.buffer.getvalue()
     assert TOKEN.encode("utf-8") not in output
     assert output == b"before " + PLACEHOLDER + b" after\n"
+
+
+def test_the_documented_limits_hold():
+    """docs/secret-run.md section 6 (#30): what output masking covers and what it does not."""
+    value = " synthetic-limit-value-30 "
+    covered = [
+        value.encode(),
+        value.strip().encode(),
+        base64.b64encode(value.encode()),
+        base64.urlsafe_b64encode(value.encode()).rstrip(b"="),
+        quote(value, safe="").lower().encode(),
+        quote_plus(value).encode(),
+        json.dumps(value)[1:-1].encode(),
+    ]
+    for shown in covered:
+        assert redact_all(StreamRedactor([value]), b"<" + shown + b">", 3) == (
+            b"<" + PLACEHOLDER + b">"
+        ), shown
+    # Other shapes pass through: masking stops accidents, not a hostile child command.
+    stripped = value.strip()
+    for shown in (stripped.encode().hex().encode(), stripped[::-1].encode(), stripped[:6].encode()):
+        assert redact_all(StreamRedactor([value]), shown, 3) == shown
+    # Values under four characters are never masked.
+    assert redact_all(StreamRedactor(["abc"]), b"abc", 1) == b"abc"

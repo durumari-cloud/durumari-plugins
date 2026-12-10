@@ -231,7 +231,10 @@ def execute(args: Any) -> None:
         from durumari_mcp.account_migration import register
 
         client = AccountContextClient(args.profile, args.client)
-        server = create_context_server(client)
+        # A local account server may read this device's sessions and folders on request.
+        server = create_context_server(
+            client, local_sources=True, carry_saved_document=True
+        )
         register(server, client)
         hide_unavailable(server, HiddenFeatures(client.release))
         serve_stdio(server)

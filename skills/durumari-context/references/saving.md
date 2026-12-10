@@ -33,6 +33,11 @@ report's result, a plan's scope. Ask whether the title alone tells a teammate if
 need to open the document. Exceptions: team rules are `Policy — <subject>`, and work
 logs are `작업 기록 — <task>(<issue key>)`.
 
+An Agent cannot save a Policy (`kind: instruction` with the `policy` tag) or change,
+replace or delete one: the server answers `policy_person_required`. A space manager
+writes it on the web, and that write approves the revision the index serves. Draft the
+text for the person instead, and say where they save it.
+
 ## Receipt help
 
 Servers that check the writing rules add two fields to a `stored` receipt:

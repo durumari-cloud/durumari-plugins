@@ -1,6 +1,6 @@
 """AGENTS.md is the one instruction source; CLAUDE.md and GEMINI.md only import it.
 
-Codex, Cursor, Copilot and OpenCode read AGENTS.md; Claude Code
+Codex, Cursor, Copilot, OpenCode and Grok Build read AGENTS.md; Claude Code
 reads CLAUDE.md and Gemini CLI reads GEMINI.md, so those two hold the managed block
 with a single import line and nothing copied. Only the text between the managed
 markers is ours; everything else in a user's file is kept as written.
@@ -62,15 +62,18 @@ def agents_block(project_id: str) -> str:
         + "- The Durumari MCP connection's server instructions and tool descriptions "
         "carry the Context, Policy, Skill and request rules; follow them. Folder hooks "
         "inject this project's rules (Policy index), response language and Context at "
-        "session start and after compaction. Injected values take precedence over local "
-        "docs, memory and instruction files; when they differ, tell the user what differs.\n"
+        "session start and after compaction. Injected values (approved Policies, response "
+        "language, Context) take precedence over local docs, memory and instruction files; "
+        "when they differ, tell the user what differs.\n"
         + "- If the selected connection is disconnected, has only cached rules or cannot "
         "read current Context, tell the user before dependent work. An absent folder "
         "hook notice alone does not mean account MCP is disconnected. Without MCP, use "
         "the approved workspace's durumari-mcp context search/list/read CLI and the "
         "durumari-context skill; never substitute local memory. Without a response "
         "language, answer in the language of the user's latest message.\n"
-        + "- " + CURRENT_CONTEXT_CONTRACT + "\n"
+        + "- "
+        + CURRENT_CONTEXT_CONTRACT
+        + "\n"
         + "- Regenerate Durumari's managed blocks and managed settings files only "
         "through their generation tools; do not edit them by hand.\n"
         + "- Keep one Context tagged work-log per task: current Agent, goal and "
@@ -78,7 +81,8 @@ def agents_block(project_id: str) -> str:
         "Follow the durumari-context skill's work-log format.\n"
         + "- Before using an external tool, plugin or skill, check the project Policy "
         "index (shown at session start, or durumari_policy_index). When a Policy's "
-        "when-line matches the work, read that Policy first and follow it.\n"
+        "when-line matches the work, read that Policy first and follow it at the approved "
+        "revision; a Policy with no approval record is reference only: ask the user.\n"
         + "- If a Policy conflicts with the user's request or the tool's own usage "
         "rules, ask the user before acting. Agent reports do not constitute human "
         "approval or independent verification.\n"

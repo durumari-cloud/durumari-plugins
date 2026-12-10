@@ -116,13 +116,15 @@ const workspaceRuntime=(()=>{
 // repeated here; keep both in step. Document text only ever becomes text nodes, never parsed HTML.
 // Mermaid and diagram fences stay code blocks in the widget.
 const durumariMarkdown=(()=>{
- const headingLine=/^ {0,3}(#{1,6})(?:[ \t]+|$)(.*)$/;
- const fenceLine=/^( {0,3})(`{3,}|~{3,})(.*)$/;
+ // The `s` flag keeps (.*) running to the line end across U+2028 and U+2029, which stay inside a line.
+ const headingLine=/^ {0,3}(#{1,6})(?:[ \t]+|$)(.*)$/s;
+ const fenceLine=/^( {0,3})(`{3,}|~{3,})(.*)$/s;
  const fenceClose=/^ {0,3}(`{3,}|~{3,})[ \t]*$/;
  const ruleLine=/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
  const quoteLine=/^ {0,3}> ?(.*)$/;
- const itemLine=/^( *)([-*+]|\d{1,9}[.)])(?:[ \t]+(.*))?$/;
- const separatorLine=/^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+ const itemLine=/^( *)([-*+]|\d{1,9}[.)])(?:[ \t]+(.*))?$/s;
+ // Spaces before a cell's end belong to the next pipe or to the line end, never both: linear time.
+ const separatorLine=/^ {0,3}\|?[ \t]*:?-+:?(?:[ \t]*\|[ \t]*:?-+:?)*(?:[ \t]*\|)?[ \t]*$/;
  const maxDepth=12,maxInlineDepth=8;
  const indent=line=>line.length-line.trimStart().length;
  const blank=line=>line.trim()==='';
@@ -296,7 +298,7 @@ if(typeof ResizeObserver==='function')new ResizeObserver(()=>reportSize()).obser
 function error(){clearResultDocument();setStatus('결과를 다시 확인할 수 없어요','danger');details.textContent='';errorEl.hidden=false;errorEl.textContent='결과를 확인할 수 없어요. 권한과 연결을 확인한 뒤 다시 시도해 주세요.';browser.disabled=false;projects.disabled=false;}
 function canonical(result){return result?.content?JSON.parse(result.content.find(item=>item.type==='text').text):result;}
 const selectionRejections=new Set(['project_unavailable','not_found','forbidden','membership_required','insufficient_scope','cloud_approval_required','cloud_approval_denied','connection_blocked','conversation_revision_conflict','catalog_changed','invalid_project_selection']);
-function decode(result){if(result.isError){let code;try{code=canonical(result)?.error?.code;}catch{};throw Object.assign(new Error('tool'),{publicCode:selectionRejections.has(code)?code:null});}return (result.structuredContent?.activity||result._meta?.activity)?result:canonical(result);}
+function decode(result){if(result.isError){let code;try{code=canonical(result)?.error?.code;}catch{};throw Object.assign(new Error('tool'),{publicCode:selectionRejections.has(code)?code:null,code:typeof code==='string'&&/^[a-z][a-z0-9_]{0,63}$/.test(code)?code:null});}return (result.structuredContent?.activity||result._meta?.activity)?result:canonical(result);}
 async function tool(name,args){name=(uiConfig.toolPrefix||'durumari_')+name.slice('durumari_'.length);return decode(await request('tools/call',{name,arguments:JSON.parse(JSON.stringify(args))}));}
 function projection(value){const rich=value?.structuredContent?.activity??value?._meta?.activity??value?.activity;if(rich)return rich;let original=value;try{if(value?.content)original=JSON.parse(value.content.find(part=>part.type==='text').text);}catch{return null;}if(original?.error)return{schema_version:1,action:'recover',outcome:['operation_unknown','durumari_operation_failed'].includes(original.error.code)?'unknown':['forbidden','insufficient_scope','membership_required'].includes(original.error.code)?'forbidden':'failed'};if(!original||typeof original.project_id!=='string'||!Number.isInteger(original.revision)||original.revision<1)return{schema_version:1,action:'recover',outcome:'unknown'};const read=typeof original.id==='string',stored=original.status==='stored'&&typeof original.context_id==='string';if(!read&&!stored)return null;return{schema_version:1,action:read?'read':'recover',outcome:read?'retrieved':'stored',project_id:original.project_id,context_id:read?original.id:original.context_id,revision:original.revision,title:read?original.title:undefined,coverage:original.coverage,partial:original.truncated===true};}
 function clearTask(){clearTimeout(pollTimer);task=null;card=null;viewKey=null;retry.hidden=true;}
@@ -321,7 +323,7 @@ browser.onclick=async()=>{if(!card)return;browser.disabled=true;errorEl.hidden=t
 projects.onclick=()=>{document.getElementById('workspace').hidden=false;(navigation?loadProjects():listDocuments()).catch(workspaceError);};
 retry.onclick=()=>{clearTimeout(pollTimer);check();};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&task)check();else clearTimeout(pollTimer);});
-window.addEventListener('message',event=>{if(event.source!==window.parent)return;const value=event.data;if(!value||value.jsonrpc!=='2.0')return;if(value.id!==undefined&&pending.has(value.id)){const item=pending.get(value.id);pending.delete(value.id);clearTimeout(item.timer);value.error?item.reject(new Error('host')):item.resolve(value.result);return;}
+window.addEventListener('message',event=>{if(event.source!==window.parent)return;const value=event.data;if(!value||value.jsonrpc!=='2.0')return;if(value.id!==undefined&&pending.has(value.id)){const item=pending.get(value.id);pending.delete(value.id);clearTimeout(item.timer);value.error?item.reject(Object.assign(new Error('host'),{hostMessage:typeof value.error.message==='string'?value.error.message.slice(0,160):''})):item.resolve(value.result);return;}
 if(value.method==='ui/notifications/host-context-changed'){applyTheme(value.params);}if(value.method==='ui/notifications/tool-result'){show(value.params);}if(value.method==='ui/notifications/tool-input'){clearTask();globalView=false;ws.hidden=true;resetWorkspace();window.durumariDomain?.clear();window.durumariExplorer?.clear();clearResultDocument();document.querySelector('.result').hidden=false;setStatus('처리 중','brand');details.textContent='';}
 });
 const applyTheme=context=>{const theme=context&&context.theme;if(theme==='dark'||theme==='light')document.documentElement.dataset.theme=theme;};

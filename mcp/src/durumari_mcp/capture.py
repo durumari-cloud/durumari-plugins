@@ -7,16 +7,14 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from durumari_mcp import secret_patterns
 from durumari_mcp.capture_errors import fixed_read_failure
 from durumari_mcp.legacy import tool_pattern
 
-SENSITIVE = re.compile(
-    r"(?:\b(?:mp[acgr]_|sk-(?:proj-)?|gh[pousr]_)[A-Za-z0-9_-]{16,}"
-    r"|-----BEGIN [A-Z ]*PRIVATE[ ]KEY-----"
-    r"|\b(?:password|passwd|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization)"
-    r"[\"']?\s*[:=]\s*[\"']?\S+)",
-    re.IGNORECASE,
-)
+# The credential patterns are the server's too: one source, durumari_mcp.secret_patterns
+# (durumari#302).
+KOREAN_CREDENTIAL_VALUE = secret_patterns.KOREAN_CREDENTIAL_VALUE
+SENSITIVE = secret_patterns.SENSITIVE
 SECRET_TOOLS = re.compile(tool_pattern(
     r"(?:durumari_use_secret|durumari_sign_payload|secret.*(?:reveal|resolve|use)|"
     r"(?:get|read|reveal).*secret|(?:login|credential|password)|"
@@ -123,7 +121,7 @@ def contains_sensitive(value: Any) -> bool:
             return True
         if isinstance(item, str):
             characters += len(item)
-            if characters > 1_048_576 or SENSITIVE.search(item):
+            if characters > 1_048_576 or secret_patterns.matches(item):
                 return True
             try:
                 decoded = json.loads(item)
@@ -132,14 +130,11 @@ def contains_sensitive(value: Any) -> bool:
             return inspect(decoded, depth + 1) if decoded != item else False
         if isinstance(item, dict):
             for key, child in item.items():
-                if re.fullmatch(
-                    r"(?:password|passwd|api[_ -]?key|access[_ -]?token|"
-                    r"refresh[_ -]?token|authorization)",
-                    str(key),
-                    re.IGNORECASE,
-                ):
+                if secret_patterns.CREDENTIAL_KEY.fullmatch(str(key)):
                     if child is not None and child != "":
                         return True
+                if secret_patterns.labelled_field(str(key), child):
+                    return True
                 if inspect(child, depth + 1):
                     return True
             return False

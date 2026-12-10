@@ -100,8 +100,10 @@ def register_board_tools(
         return call("delete", {"cloud_id": cloud_id, "board_id": board_id})
 
     register(durumari_board_read, read=True, title="Read boards")
+    # operate/batch with value=null removes a board object.
     register(
         durumari_board_edit,
+        destructive=True,
         title="Create or change a board",
         required_scopes=["context:read", "context:write"],
     )

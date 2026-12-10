@@ -51,9 +51,12 @@ evidence a decision cites. One or two are enough; keep within the token budget.
 ## Policies
 
 Before using an external tool, plugin or skill, check the Policy index shown at session
-start (or `durumari_policy_index`). When a Policy's when-line matches the work, read
-that Policy first and follow it. If it conflicts with the user's request or the tool's
-own rules, ask the user before acting.
+start (or `durumari_policy_index`). Each line names the revision a space manager
+approved, who approved it and when. When a Policy's when-line matches the work, read
+that revision (`id@revision`) first and follow it. A line with no approval record
+(`approved: false`, shown as NO APPROVAL RECORD) is reference only: ask the user before
+following it. If a Policy conflicts with the user's request or the tool's own rules, ask
+the user before acting.
 
 ## New reports and recent issues
 
