@@ -301,7 +301,11 @@ def test_claude_code_digest_keeps_signals_and_skips_raw_material(home: Path):
         assert absent not in text
 
 
-def test_session_drafts_drop_secret_lines_and_build_a_work_log(home: Path):
+def test_session_drafts_drop_secret_lines_and_build_a_work_log(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # CI may put tmp_path under the real home (GitHub runner.temp), so pin home elsewhere.
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "real-home")
     digest = sessions.claude_code(home / ".claude/projects/-work-demo-app/cc-session-1.jsonl")
     assert digest is not None
     drafts = session_drafts(digest, NOW)
