@@ -176,8 +176,8 @@ Follow the project's writing rules (the team Policy "Context 작성 규칙" when
    adding a duplicate.
 3. Summary: one or two sentences whose first sentence is the conclusion. Body: `#`
    headings so sections can be read and revised alone.
-4. Tags: the issue key (`APP-243`), one area tag when the project uses them, and the
-   reserved `work-log`, `done`, `policy`, `qa` only for their meaning.
+4. Tags: the issue key (`APP-243`, `durumari-309`; never `#`), one area tag when used, and
+   the reserved `work-log`, `done`, `policy`, `qa` only for their meaning.
 5. Add provenance: the user's words (`kind=user`), documents you relied on
    (`kind=document` with `source_id`, which also links them in the project graph) and
    Agent work (`kind=agent`).

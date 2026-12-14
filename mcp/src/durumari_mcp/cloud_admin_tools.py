@@ -67,10 +67,14 @@ def register_cloud_admin_tools(
         server_origin: Annotated[str, Field(max_length=300)] | None = None,
         command_id: Id | None = None,
     ) -> CallToolResult:
-        """A space's chat inbox channels and Mattermost slash commands: list, connect
-        (channel_id), control (binding_id, control, revision), mattermost_list,
-        mattermost_register (the command's token and server_origin, only when the person
-        gave them) or mattermost_revoke (command_id)."""
+        """Chat channels that feed one space's chat inbox, and that space's Mattermost
+        slash commands. Reads: list, mattermost_list. Changes: connect (channel_id) links
+        a channel and checks it on the chat server; control (binding_id, control,
+        revision) pauses, resumes or removes a link; mattermost_register stores a slash
+        command's token and server_origin that the person gave; mattermost_revoke
+        (command_id) deletes a command and its account links. A removed link or revoked
+        command has to be set up again. Connecting and controlling channels needs a space
+        owner."""
         return call("durumari_chat_channels", locals())
 
     def durumari_cloud_membership(
@@ -213,14 +217,17 @@ def register_cloud_admin_tools(
         proposal_id: Id | None = None,
         request_key: Key | None = None,
     ) -> CallToolResult:
-        """Plans and billing. plan (your account), cloud_plan or vapor (cloud_id) read.
-        propose (change, target, cloud_id for a cloud, plan/interval/seats/trial, request_key)
-        never charges or changes anything: it returns the quote and confirm_url, the web page
-        where the person confirms; tell them to open it. proposal (proposal_id) reads one.
-        settings (target, cloud_id) gives the web page for the payment method and invoices."""
+        """Plans and billing for your account or a cloud (cloud_id).
+        Reads: plan, cloud_plan, vapor, proposal (proposal_id), and settings, which returns
+        the web page for the payment method and invoices. propose (change: checkout,
+        cancel, resume, seats or change_plan; target; plan, interval, seats, trial;
+        request_key) asks the payment provider for a price and stores a proposal with
+        confirm_url. It does not charge, cancel or change a plan: only the paying person
+        does that on the confirm_url page after checking the amount."""
         return call("durumari_billing", locals())
 
     register(durumari_notifications, title="Notification inbox", required_scopes=WRITE)
+    # Hints name each tool's riskiest action, also when a person completes it on the web.
     # control=remove ends a channel binding and mattermost_revoke deletes the command's
     # account links; connect probes the Mattermost server for the channel (an outside system).
     register(
@@ -236,7 +243,13 @@ def register_cloud_admin_tools(
         required_scopes=WRITE,
         destructive=True,
     )
-    register(durumari_cloud_settings, title="Cloud and account settings", required_scopes=WRITE)
+    # The cloud's language, dashboard and a member's display name change what others see.
+    register(
+        durumari_cloud_settings,
+        title="Cloud and account settings",
+        required_scopes=WRITE,
+        destructive=True,
+    )
     # invitation_revoke and space_invitation_revoke cancel invitations, aliases replaces a
     # member's aliases; space_invitation_retry mails an invitation to an outside address.
     register(
@@ -246,12 +259,31 @@ def register_cloud_admin_tools(
         destructive=True,
         open_world=True,
     )
-    register(durumari_access_requests, title="Review access requests", required_scopes=WRITE)
+    # approve grants another person access (after the owner's web approval); deny is final.
+    register(
+        durumari_access_requests,
+        title="Review access requests",
+        required_scopes=WRITE,
+        destructive=True,
+    )
     register(
         durumari_action_request_list, read=True, title="List open execution requests"
     )
-    register(durumari_agent_connections, title="Agent connection settings", required_scopes=WRITE)
+    # injection_set and policy_set replace a space's or cloud's settings for every member.
+    register(
+        durumari_agent_connections,
+        title="Agent connection settings",
+        required_scopes=WRITE,
+        destructive=True,
+    )
     register(
         durumari_agent_runs, title="Agent runs", required_scopes=WRITE, destructive=True
     )
-    register(durumari_billing, title="Plans and billing", required_scopes=BILLING)
+    # propose prices a plan change with the payment provider; the person pays on the web.
+    register(
+        durumari_billing,
+        title="Plans and billing",
+        required_scopes=BILLING,
+        destructive=True,
+        open_world=True,
+    )

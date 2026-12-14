@@ -627,7 +627,8 @@ class ProjectGateway:
                 route,
             )
             or re.fullmatch(
-                r"/api/v2/agent/secrets(?:/(?:operations(?:/[a-f0-9-]{36})?|keys(?:/[a-f0-9-]{36})?"
+                r"/api/v2/agent/secrets(?:/(?:operations(?:/[a-f0-9-]{36})?"
+                r"|keys(?:/[a-f0-9-]{36}|/batch-rotate)?"
                 r"|[a-f0-9-]{36}))?",
                 route,
             )

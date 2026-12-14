@@ -304,9 +304,9 @@ def register_skill_tools(
     ) -> dict[str, Any]:
         """Prepare a Skill permission change for the user to confirm in the browser.
 
-        Changes nothing: returns the Skill's secure settings link. The user completes
-        the change there after re-entering their password. Skill access never grants
-        a secret's use.
+        This call changes nothing yet: it returns the Skill's secure settings link. The
+        user completes the change there after re-entering their password. Skill access
+        never grants a secret's use.
         """
         return safe(
             lambda: settings_link(
@@ -327,8 +327,8 @@ def register_skill_tools(
     ) -> dict[str, Any]:
         """Prepare a required-Skill change for the space owner to confirm in the browser.
 
-        Changes nothing: returns the Skill's secure settings link, where the owner
-        completes it after re-entering their password.
+        This call changes nothing yet: it returns the Skill's secure settings link, where
+        the owner completes it after re-entering their password.
         """
         return safe(
             lambda: settings_link(skill_id, "required", {"required": required}, project_ref)
@@ -339,8 +339,20 @@ def register_skill_tools(
     register(durumari_skill_get, read=True, title="Read Skill metadata")
     register(durumari_skill_versions, read=True, title="List Skill versions")
     register(durumari_skill_principals, read=True, title="List grant targets")
-    register(durumari_skill_share, read=True, title="Link to change Skill permissions")
-    register(durumari_skill_set_required, read=True, title="Link to change a required Skill")
+    # Each prepares a change to who may use a Skill (or whether every member must) that a
+    # person completes on the web; the hint names that outcome, not the link alone.
+    register(
+        durumari_skill_share,
+        destructive=True,
+        title="Link to change Skill permissions",
+        required_scopes=["context:read"],
+    )
+    register(
+        durumari_skill_set_required,
+        destructive=True,
+        title="Link to change a required Skill",
+        required_scopes=["context:read"],
+    )
     register(durumari_skill_secret_links, read=True, title="Linked secret references")
 
     if "write" in actions:
@@ -567,11 +579,9 @@ def register_skill_tools(
         ):
             register(
                 fn,
-                **(
-                    {"destructive": True}
-                    if fn in (durumari_skill_delete, durumari_skill_unlink)
-                    else {}
-                ),
+                # Only recording a person's own answer is additive; the rest publish to,
+                # change or remove what other members install and use.
+                **({"destructive": True} if fn is not durumari_skill_adopt else {}),
                 **({"open_world": True} if fn is durumari_skill_import_git else {}),
                 title=WRITE_TITLES[fn.__name__],
             )

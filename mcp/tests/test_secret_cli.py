@@ -443,7 +443,7 @@ async def test_mcp_secret_tools_are_read_only_titled_and_take_no_value():
                 tool.input_schema.get("properties", {})
             )
         assert tools["durumari_secret_list"].title == "List secret names and metadata"
-        assert "never values" in tools["durumari_secret_list"].description.lower()
+        assert "never returns a secret value" in tools["durumari_secret_list"].description.lower()
         listed = await client.call_tool("durumari_secret_list", {})
         assert json.loads(listed.content[0].text)["items"][0]["label"] == "GH_TOKEN"
         await client.call_tool("durumari_secret_list", {"secret_id": SECRET_ID})

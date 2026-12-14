@@ -50,9 +50,10 @@ def test_each_feature_is_one_tool_and_only_given_arguments_are_sent():
     for name in ("durumari_chat_channels", "durumari_member_manage"):
         assert options[name]["destructive"] is True
         assert options[name]["open_world"] is True
-    # Billing reads and propose only records a quote; nothing is charged or removed.
-    assert "destructive" not in options["durumari_billing"]
-    assert "open_world" not in options["durumari_billing"]
+    # propose asks the payment provider for a price and leads to a payment the person
+    # confirms on the web: the hint names that outcome (#832).
+    assert options["durumari_billing"]["destructive"] is True
+    assert options["durumari_billing"]["open_world"] is True
     found["durumari_member_manage"](
         action="invite", cloud_id=CLOUD, request_key="k-1",
         invitation={"email": "new@example.invalid"},

@@ -312,6 +312,7 @@ def register_transcript_correction_tools(
     write = ["context:read", "context:write"]
     register(
         durumari_meeting_transcript_correct,
+        destructive=True,
         title="Correct a meeting transcript segment",
         required_scopes=write,
     )

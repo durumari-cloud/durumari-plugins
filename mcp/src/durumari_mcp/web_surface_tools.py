@@ -237,26 +237,38 @@ def register_web_surface_tools(
         )
 
     both = ["context:read", "context:write"]
+    # Hints name each tool's riskiest action, also when a person completes it on the web.
     # Public pages are read by anyone on the web and by search engines; page_pin changes
     # one directly and the publish actions end, after a person approves, on the open web.
     register(
         durumari_web_publication,
         title="Web publication",
         required_scopes=both,
+        destructive=True,
         open_world=True,
     )
-    register(durumari_context_reference, title="Shared documents", required_scopes=both)
-    register(durumari_space_page, title="Space pages", required_scopes=both)
-    # import_npm downloads the package from https://registry.npmjs.org.
+    # share gives another space access; change with rights=null revokes it.
+    register(
+        durumari_context_reference,
+        title="Shared documents",
+        required_scopes=both,
+        destructive=True,
+    )
+    # edit replaces a page's content that every member sees.
+    register(durumari_space_page, title="Space pages", required_scopes=both, destructive=True)
+    # import_npm downloads the package from https://registry.npmjs.org and publishes a
+    # Skill release that members can install.
     register(
         durumari_skill_package,
         title="Skill packages",
         required_scopes=both,
+        destructive=True,
         open_world=True,
     )
+    # change opens the vault screen where a person changes grants, groups or policy.
     register(
         durumari_secret_admin,
-        read=True,
         title="Vault and account metadata",
         required_scopes=["secrets:list"],
+        destructive=True,
     )

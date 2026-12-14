@@ -7,7 +7,7 @@ secure-screen link. No value is read, sent, printed or logged here.
 
 `secret generate NAME --kind aes256-keyring --env live --target github:OWNER/REPO@ENV`
 `secret rotate NAME [--leaked]`, `secret retire NAME`, `secret add-target NAME --target ...`,
-`secret key-status REQUEST_ID`.
+`secret key-status REQUEST_ID`, `secret batch-rotate --by person|device|issuer VALUE` (#31).
 """
 
 import re
@@ -22,6 +22,9 @@ LABEL = r"[A-Za-z_][A-Za-z0-9_.-]{0,99}"
 ID = r"[a-f0-9-]{36}"
 NATIVE = "/api/v2/agent/secrets/keys"
 KINDS = ("aes256-keyring", "random-bytes", "token", "password")
+BATCH_BY = ("person", "device", "issuer")
+# The server suffixes ":<secret id>" per secret, so a batch key stays at 88 characters.
+BATCH_KEY = r"[A-Za-z0-9_.:-]{1,88}"
 # github:OWNER/REPO[@ENVIRONMENT][#SECRET_NAME][!]   ("!" approves overwriting a same name)
 GITHUB = re.compile(
     r"github:(?P<repo>[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}?)"
@@ -65,6 +68,13 @@ def add_commands(actions: Any) -> list[Any]:
     add_target.add_argument("name", help="Vault name or secret ID")
     status = actions.add_parser("key-status", help="Show a key request's value-free receipt")
     status.add_argument("request_id")
+    batch = actions.add_parser(
+        "batch-rotate",
+        help="Request a new value for every generated secret tied to a person, device or issuer",
+    )
+    batch.add_argument("--by", choices=BATCH_BY, required=True)
+    batch.add_argument("value", help="User ID, CLI device or connection ID, or issuer host")
+    batch.add_argument("--reason", choices=("leaked", "scheduled"), default="leaked")
     for action in (generate, add_target):
         action.add_argument(
             "--target",
@@ -72,9 +82,9 @@ def add_commands(actions: Any) -> list[Any]:
             default=[],
             help="github:OWNER/REPO[@ENV][#SECRET_NAME][!] or manual:NAME (repeatable)",
         )
-    for action in (generate, rotate, retire, add_target):
+    for action in (generate, rotate, retire, add_target, batch):
         action.add_argument("--request-key", help="Reuse to retry the same request safely")
-    return [generate, rotate, retire, add_target, status]
+    return [generate, rotate, retire, add_target, status, batch]
 
 
 def target_of(spec: str, default_name: str) -> dict[str, Any]:
@@ -166,6 +176,63 @@ def receipt(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def batch_body(by: str, value: str, reason: str, key: str) -> dict[str, Any]:
+    if by not in BATCH_BY or not value.strip() or len(value) > 320 or "\x00" in value:
+        raise AdapterError("invalid_command_arguments")
+    if not re.fullmatch(BATCH_KEY, key):
+        raise AdapterError("invalid_request_key")
+    return {"by": by, "value": value.strip(), "reason": reason, "request_key": key}
+
+
+def batch_send(gateway: Any, body: dict[str, Any]) -> dict[str, Any]:
+    """File value-free rotation requests for every matched secret; a keeper approves each."""
+    if getattr(gateway, "cli_device", False):
+        from durumari_mcp import cli_device
+
+        result = gateway.context_request(
+            cli_device.ROOT + "/secret-keys/batch-rotate",
+            {**body, "project_id": gateway.project_id},
+            method="POST",
+        )
+    else:
+        result = gateway.context_request(NATIVE + "/batch-rotate", body, method="POST")
+    return batch_receipt(result)
+
+
+def batch_receipt(result: dict[str, Any]) -> dict[str, Any]:
+    """Allowlisted, value-free fields: each request's receipt and the skipped codes."""
+    requests = result.get("requests")
+    if not isinstance(requests, list):
+        raise AdapterError("invalid_secret_receipt")
+    return {
+        "matched": len(requests),
+        "requests": [receipt(item) for item in requests if isinstance(item, dict)],
+        "skipped": [
+            {
+                "secret_id": item.get("secret_id"),
+                "label": item.get("label"),
+                "reason": item.get("reason"),
+            }
+            for item in result.get("skipped") or []
+            if isinstance(item, dict)
+        ],
+    }
+
+
+def show_batch(result: dict[str, Any], as_json: bool) -> None:
+    if as_json:
+        emit_json(result)
+        return
+    print(f"재발급 요청 {result['matched']}건, 건너뜀 {len(result['skipped'])}건")
+    for item in result["requests"]:
+        state = STATES.get(item["state"], item["state"])
+        print(f"- {item.get('secret_label') or ''}: {state} (요청 {item['request_id']})")
+        if item["state"] == "awaiting_approval":
+            print("  담당자가 보안 화면에서 확인·승인해야 합니다: " + str(item.get("secure_url")))
+    for item in result["skipped"]:
+        print(f"- {item.get('label') or item.get('secret_id')}: 건너뜀 ({item.get('reason')})")
+
+
 def show(result: dict[str, Any], as_json: bool) -> None:
     if as_json:
         emit_json(result)
@@ -206,6 +273,11 @@ def execute(args: Any, gateway: Any) -> None:
             else NATIVE + "/" + args.request_id
         )
         show(receipt(gateway.context_request(path)), args.json)
+        return
+    if action == "batch-rotate":
+        key = getattr(args, "request_key", None) or "secret-batch:" + uuid.uuid4().hex
+        batch = batch_body(args.by, args.value, args.reason, key)
+        show_batch(batch_send(gateway, batch), args.json)
         return
     body: dict[str, Any]
     if action == "generate":

@@ -72,6 +72,8 @@
   --text-lg: 20px;
   --text-xl: 24px;
   --text-2xl: 32px;
+  --text-label: 13px;
+  --text-lead: 18px;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {

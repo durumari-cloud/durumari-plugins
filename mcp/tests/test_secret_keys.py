@@ -290,3 +290,107 @@ async def test_mcp_key_tools_send_value_free_requests(
         assert bad.is_error and len(sent) == 1
         await client.call_tool("durumari_secret_key_status", {"request_id": REQUEST_ID})
         assert sent[-1] == ("/api/v2/agent/secrets/keys/" + REQUEST_ID, None, "GET")
+
+
+def batch_answer():
+    return {
+        "matched": 1,
+        "requests": [answer(action="rotate", reason="leaked", secret_id=SECRET_ID)],
+        "skipped": [
+            {"secret_id": REQUEST_ID, "label": "OTHER_KEY", "reason": "rotation_in_progress"}
+        ],
+        "value": LEAK,
+    }
+
+
+def test_batch_rotate_from_a_cli_device_lists_requests_and_skipped(monkeypatch, capfd):
+    gateway = Gateway(device=True, result=batch_answer())
+    code, out, err = run(
+        monkeypatch,
+        capfd,
+        ["secret", "batch-rotate", "--by", "issuer", "api.example.com", "--request-key", "b-1"],
+        gateway,
+    )
+    assert code == 0, err
+    [(path, body, method)] = gateway.calls
+    assert (path, method) == ("/api/v2/agent/cli-devices/secret-keys/batch-rotate", "POST")
+    assert body == {
+        "by": "issuer",
+        "value": "api.example.com",
+        "reason": "leaked",
+        "request_key": "b-1",
+        "project_id": PROJECT,
+    }
+    assert "재발급 요청 1건, 건너뜀 1건" in out
+    assert "담당자가 보안 화면에서 확인·승인해야 합니다" in out
+    assert "OTHER_KEY: 건너뜀 (rotation_in_progress)" in out
+    assert LEAK not in out + err
+
+
+@pytest.mark.anyio
+async def test_mcp_batch_tool_files_value_free_requests_for_a_keeper(
+    project_store, tmp_path, monkeypatch
+):
+    from mcp import Client
+    from test_context_v2_adapter import context_profile
+
+    from durumari_mcp.cloud_protocol import create_context_server
+    from durumari_mcp.context_client import ContextClient
+    from durumari_mcp.project_credentials import save_project_profile
+    from durumari_mcp.project_gateway import ContextFailure
+    from durumari_mcp.skill_gateway import SkillGateway
+
+    monkeypatch.chdir(tmp_path)
+    save_project_profile("synthetic", context_profile(tmp_path))
+    gateway = SkillGateway("synthetic", "cursor", root=tmp_path / "state")
+    sent = []
+    replies = [batch_answer(), ContextFailure(403, {"code": "human_approval_required"})]
+
+    def record(path, body=None, *, method="GET", idempotency_key=None):
+        sent.append((path, body, method))
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(gateway, "context_request", record)
+    async with Client(create_context_server(ContextClient(gateway, "native-test"))) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        tool = tools["durumari_secret_key_batch_request"]
+        assert tool.meta["securitySchemes"][0]["scopes"] == ["secrets:create"]
+        assert not tool.annotations.read_only_hint
+        assert not {"password", "token", "secret"} & set(tool.input_schema["properties"])
+        result = await client.call_tool(
+            "durumari_secret_key_batch_request",
+            {"by": "person", "value": " user-1 ", "request_key": "mcp-b1"},
+        )
+        assert not result.is_error
+        assert sent[-1] == (
+            "/api/v2/agent/secrets/keys/batch-rotate",
+            {"by": "person", "value": "user-1", "reason": "leaked", "request_key": "mcp-b1"},
+            "POST",
+        )
+        text = result.content[0].text
+        printed = json.loads(text)
+        assert LEAK not in text and "value" not in printed
+        assert printed["skipped"] == [
+            {"secret_id": REQUEST_ID, "label": "OTHER_KEY", "reason": "rotation_in_progress"}
+        ]
+        [made] = printed["requests"]
+        assert made["status"] == "approval_required" and "value" not in made
+        assert made["secure_url"].startswith("https://app.example.invalid/connect/secret-key")
+
+        denied = await client.call_tool(
+            "durumari_secret_key_batch_request",
+            {"by": "device", "value": SECRET_ID, "request_key": "mcp-b2", "reason": "scheduled"},
+        )
+        assert denied.is_error
+        assert sent[-1][1]["reason"] == "scheduled"
+        error = json.loads(denied.content[0].text)
+        assert error["status"] == 403 and error["error"]["code"] == "human_approval_required"
+
+        bad = await client.call_tool(
+            "durumari_secret_key_batch_request",
+            {"by": "team", "value": "x", "request_key": "mcp-b3"},
+        )
+        assert bad.is_error and len(sent) == 2
