@@ -98,4 +98,5 @@ def register_human_resource_tools(
         (durumari_reviews_browser, "Browse or manage reviews", ["requests:read"]),
         (durumari_secret_browser, "Manage secrets on the secure screen", ["secrets:list"]),
     ]:
-        register(fn, title=title, read=False, required_scopes=required)
+        # manage deletes or replaces files, review answers and secret values.
+        register(fn, title=title, read=False, required_scopes=required, destructive=True)

@@ -32,7 +32,9 @@ def tools() -> tuple[dict[str, Any], dict[str, dict[str, Any]], list[tuple[str, 
 def test_every_tool_registers_with_its_units():
     found, options, _calls = tools()
     assert set(found) == set(TOOLS)
-    assert options["durumari_secret_admin"]["read"] is True
+    # action=change opens the vault screen for a grant, group or policy change (#832).
+    assert options["durumari_secret_admin"].get("read", False) is False
+    assert options["durumari_secret_admin"]["destructive"] is True
     assert options["durumari_secret_admin"]["required_scopes"] == ["secrets:list"]
     assert options["durumari_web_publication"]["required_scopes"] == [
         "context:read",

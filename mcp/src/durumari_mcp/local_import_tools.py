@@ -48,10 +48,10 @@ class NotionProperty(BaseModel):
 
 
 class NotionPage(BaseModel):
-    """A page (or a database row) the agent read with its Notion MCP."""
+    """A Notion page (or a database row) the person provided."""
 
     model_config = ConfigDict(extra="forbid")
-    id: NotionRef = Field(description="Page ID or page URL from the Notion MCP.")
+    id: NotionRef = Field(description="Notion page ID or page URL.")
     title: Annotated[str, Field(min_length=1, max_length=200)]
     body: Annotated[str, Field(max_length=100_000)] = Field(
         default="", description="Page content as Markdown, without the property block."
@@ -206,15 +206,15 @@ def notion_tool(run: NotionRun) -> Callable[..., CallToolResult]:
         pages: Annotated[list[NotionPage], Field(min_length=1, max_length=50)],
         databases: Annotated[list[NotionDatabase], Field(max_length=50)] = [],  # noqa: B006
     ) -> CallToolResult:
-        """Hand Notion pages this agent read with its Notion MCP or connector to a review.
+        """Prepare Notion pages the person provided for an import review.
 
-        Use when this agent has a Notion MCP or connector and the person asked to bring
-        named Notion pages or databases into Durumari: fetch them with it first, then pass
-        each page with its Notion ID, title, Markdown body, parent, database and typed
-        properties (relation values are page IDs). Pages become the same items as a Notion
-        export, so the person chooses a document type per database, and pages imported
-        before by any path are skipped. Secret-looking pages are dropped. Sources are not
-        changed. Nothing is saved until the person confirms at browser_url.
+        Takes the content of Notion pages and databases that the person asked to bring
+        into Durumari: each page's Notion ID, title, Markdown body, parent, database and
+        typed properties (relation values are page IDs). Pages become the same items as a
+        Notion export, so the person chooses a document type per database, and pages
+        imported before by any path are skipped. Secret-looking pages are dropped. This
+        tool does not contact Notion or change the source. Nothing is saved until the
+        person confirms at browser_url.
         """
         return safe(
             lambda: run(
@@ -228,7 +228,7 @@ def notion_tool(run: NotionRun) -> Callable[..., CallToolResult]:
     return durumari_notion_import_prepare
 
 
-NOTION_TITLE = "Hand Notion MCP pages to an import review"
+NOTION_TITLE = "Prepare Notion pages for an import review"
 NOTION_SCOPES = ["context:read", "context:write"]
 
 

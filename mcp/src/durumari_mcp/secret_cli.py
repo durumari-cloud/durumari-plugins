@@ -536,7 +536,7 @@ def execute(args: Any) -> None:
 
         execute_accounts(args, gateway_for)
         return
-    if action in {"generate", "rotate", "retire", "add-target", "key-status"}:
+    if action in {"generate", "rotate", "retire", "add-target", "key-status", "batch-rotate"}:
         from durumari_mcp.secret_keys import execute as execute_keys
 
         execute_keys(args, gateway_for(args))

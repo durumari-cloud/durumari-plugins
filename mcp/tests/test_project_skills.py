@@ -409,8 +409,6 @@ async def test_native_mcp_exposes_management_and_fixed_adapter_without_raw_crede
             "durumari_skill_get",
             "durumari_skill_versions",
             "durumari_skill_principals",
-            "durumari_skill_share",
-            "durumari_skill_set_required",
             "durumari_skill_secret_links",
             "durumari_skill_sync_status",
         }
@@ -422,8 +420,13 @@ async def test_native_mcp_exposes_management_and_fixed_adapter_without_raw_crede
             "durumari_secret_status",
             "durumari_secret_request",
             "durumari_secret_key_request",
+            "durumari_secret_key_batch_request",
             "durumari_secret_key_status",
         }
         assert all(tool.title for tool in vault)
-        writes = {"durumari_secret_request", "durumari_secret_key_request"}
+        writes = {
+            "durumari_secret_request",
+            "durumari_secret_key_request",
+            "durumari_secret_key_batch_request",
+        }
         assert all(tool.annotations.read_only_hint == (tool.name not in writes) for tool in vault)

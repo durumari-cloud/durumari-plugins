@@ -276,6 +276,7 @@ SECRET_TOOLS = frozenset(
         "durumari_secret_status",
         "durumari_secret_request",
         "durumari_secret_key_request",
+        "durumari_secret_key_batch_request",
         "durumari_secret_key_status",
     }
 )
@@ -439,7 +440,11 @@ def tool_scopes(fn: Any, read: bool) -> list[str]:
             if read
             else ["context:read", "context:write", "requests:write"]
         )
-    if name in {"durumari_secret_request", "durumari_secret_key_request"}:
+    if name in {
+        "durumari_secret_request",
+        "durumari_secret_key_request",
+        "durumari_secret_key_batch_request",
+    }:
         return ["secrets:create"]
     if name.startswith("durumari_secret_"):
         return ["secrets:list"]
@@ -1331,8 +1336,10 @@ def create_context_server(
 
     if callable(getattr(client, "work_log_raw", None)):
         from durumari_mcp.work_log_raw_tools import register_work_log_raw_tools
+        from durumari_mcp.work_log_team_tools import register_work_log_team_tools
 
         register_work_log_raw_tools(targeted, register, safe)
+        register_work_log_team_tools(targeted, register, safe)
 
     if callable(getattr(client, "chat_inbox", None)):
         from durumari_mcp.chat_inbox_tools import register_chat_inbox_tools
@@ -1501,18 +1508,13 @@ def create_context_server(
             project_ref: Reference | None = None,
             target_project_id: Reference | None = None,
         ) -> CallToolResult:
-            """List space vault names you may see, or one secret's metadata. Never values.
+            """List a space's vault names you may see, or one secret's metadata.
 
-            Names appear only where you hold metadata permission. To store a newly issued
-            token, run `durumari-mcp secret put NAME --from-cmd -- <issuing command>` (or
-            pipe into `--stdin`) in a shell; never print the value or paste it into chat.
-            To replace a same-named secret, add `--replace`: the new value is only staged and
-            replaces the old one after you approve it on the secure screen. Accounts
-            (`kind="account"`) list their service, login URL, auth method and a masked
-            login ID; register one with `durumari-mcp secret account add SERVICE
-            --login-url URL --login-id ID --password-from-cmd -- <password manager command>`
-            or `secret account import --csv FILE`; the person approves on the secure screen.
-            Deleting, sharing and viewing values happen on the secure screen.
+            Read-only. Never returns a secret value. Names appear only where your account
+            holds metadata permission. Account entries (`kind="account"`) show their
+            service, login URL, sign-in method and a masked login ID. Creating, replacing,
+            sharing, deleting and viewing values are done by the person on Durumari's
+            secure screen after entering their password; this tool does none of them.
             """
             if secret_id is not None:
                 if after:
@@ -1620,7 +1622,12 @@ def create_context_server(
 
                 return safe(request)
 
-            register(durumari_secret_request, title="Request a secure secret operation")
+            # kind=replace or delete ends, after the person approves, with a value gone.
+            register(
+                durumari_secret_request,
+                title="Request a secure secret operation",
+                destructive=True,
+            )
 
         if native_gateway is not None:
 
@@ -1660,6 +1667,31 @@ def create_context_server(
 
                 return safe(request)
 
+            def durumari_secret_key_batch_request(
+                by: Literal["person", "device", "issuer"],
+                value: Annotated[str, Field(min_length=1, max_length=320)],
+                request_key: Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,88}$")],
+                reason: Literal["leaked", "scheduled"] = "leaked",
+            ) -> CallToolResult:
+                """Ask to rotate every generated secret tied to one person (user ID), device
+                (CLI device or folder connection ID) or issuer (host such as `api.example.com`,
+                which also matches its subdomains; or a target kind or repository). One
+                value-free rotation request is filed per matched secret you may change; the
+                secret's keeper approves each on its secure screen. The receipt lists each
+                request (state, secure_url) and `skipped` secrets with a code such as
+                `rotation_in_progress`; never a value. Retry with the same request_key.
+                """
+
+                def request() -> dict[str, Any]:
+                    if not allowed():
+                        raise AdapterError("tool_unavailable")
+                    from durumari_mcp import secret_keys
+
+                    body = secret_keys.batch_body(by, value, reason, request_key)
+                    return secret_keys.batch_send(native_gateway, body)
+
+                return safe(request)
+
             def durumari_secret_key_status(request_id: SecretId) -> CallToolResult:
                 """Check a key request: state, key IDs and per-target results. Never values."""
 
@@ -1673,7 +1705,17 @@ def create_context_server(
 
                 return safe(status)
 
-            register(durumari_secret_key_request, title="Request a generated or rotated secret")
+            # rotate and retire replace or end a value once the person approves.
+            register(
+                durumari_secret_key_request,
+                title="Request a generated or rotated secret",
+                destructive=True,
+            )
+            register(
+                durumari_secret_key_batch_request,
+                title="Request rotating secrets by person, device or issuer",
+                destructive=True,
+            )
             register(durumari_secret_key_status, read=True, title="Secret key request status")
     gateway = getattr(client, "gateway", None)
     if gateway is not None:

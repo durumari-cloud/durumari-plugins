@@ -1,6 +1,7 @@
 {
   "name": "durumari",
-  "version": "0.1.0",
-  "description": "Find and read authorized Durumari project context, or save an explicitly requested shared result.",
-  "author": {"name": "Durumari"}
+  "version": "0.2.0",
+  "description": "Find, read and save your team's shared Durumari project Context from Claude.",
+  "author": {"name": "Durumari", "url": "https://durumari.cloud/en"},
+  "homepage": "https://durumari.cloud/en"
 }

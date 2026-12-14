@@ -127,19 +127,25 @@ def register_place_tools(
             "everyone.view_all",
             "connection_policy.update",
             "document.sharing",
+            "speaker.confirm",
         ],
         target_id: Id,
         params: dict[str, Any] | None = None,
     ) -> CallToolResult:
         """Ask a person to approve a member, group, grant or deletion change on the web;
-        nothing runs here. target_id: the cloud (create actions), space, member user,
+        nothing runs here. target_id: cloud (create actions), space, member user,
         group or grant. params: cloud_id (+role; group_id; name, parent_id, description) or for
-        grant.create user_id|group_id, on (cloud|space), on_id, permission, include_spaces.
-        Answers human_approval_required with approval_url and request_id."""
+        grant.create user_id|group_id, on (cloud|space), on_id, permission, include_spaces;
+        speaker.confirm session_id, speaker_id, display_name, expected_revision.
+        Answers human_approval_required, approval_url, request_id."""
         return call(
             "request_action",
-            {"request_key": request_key, "action": action, "target_id": target_id,
-             "params": params},
+            {
+                "request_key": request_key,
+                "action": action,
+                "target_id": target_id,
+                "params": params,
+            },
         )
 
     def durumari_action_status(request_id: Id) -> CallToolResult:
@@ -148,12 +154,25 @@ def register_place_tools(
 
     write = ["context:read", "context:write"]
     register(durumari_cloud_create, title="Create a cloud", required_scopes=write)
-    register(durumari_cloud_rename, title="Rename a cloud", required_scopes=write)
+    # Renames replace a name every member sees.
+    register(
+        durumari_cloud_rename, title="Rename a cloud", required_scopes=write, destructive=True
+    )
     register(durumari_cloud_restore, title="Restore a deleted cloud", required_scopes=write)
     register(durumari_space_create, title="Create a space", required_scopes=write)
-    register(durumari_space_rename, title="Rename a space", required_scopes=write)
+    register(
+        durumari_space_rename, title="Rename a space", required_scopes=write, destructive=True
+    )
     register(durumari_space_restore, title="Restore a deleted space", required_scopes=write)
     register(durumari_cloud_members, read=True, title="List cloud or space members")
     register(durumari_cloud_permissions, read=True, title="Read cloud permissions and groups")
-    register(durumari_action_request, title="Ask for a web-approved action", required_scopes=write)
+    # Once a person approves on the web, the request deletes, removes members, changes
+    # grants or mails invitations to outside addresses.
+    register(
+        durumari_action_request,
+        title="Ask for a web-approved action",
+        required_scopes=write,
+        destructive=True,
+        open_world=True,
+    )
     register(durumari_action_status, read=True, title="Read an action request")

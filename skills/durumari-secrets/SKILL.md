@@ -44,6 +44,7 @@ approved device delivery flow. The model never needs to see a value.
 | Rotate (leak response) | `durumari-mcp secret rotate NAME [--leaked]`, later `secret retire NAME` | every registered target gets the new value; a keyring keeps old keys until retired |
 | Deliver to another place | `durumari-mcp secret add-target NAME --target github:OWNER/REPO[@ENV][#SECRET][!]` or `manual:NAME` | `!` asks to overwrite a same-named GitHub secret |
 | Check a key request | `durumari-mcp secret key-status <request_id>` | value-free receipt |
+| Rotate by person, device or issuer | `durumari_secret_key_batch_request` tool, or `durumari-mcp secret batch-rotate --by person\|device\|issuer VALUE` | one value-free request per matched secret you may change; each secret's keeper approves on its secure screen; `skipped` lists codes such as `rotation_in_progress` |
 | Value the person holds | web 비밀값 view (secure screen) | the Agent never receives it |
 | Use in one command | `durumari-mcp secret run --env VAR[=NAME] -- <command>` | env only, nothing printed |
 | `.env` for a tool | `.env.durumari` template + `durumari-mcp secret env` | gitignored, owner-only |

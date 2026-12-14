@@ -418,6 +418,12 @@ def register_request_tools(
             fn,
             title=title,
             read=read,
-            **({"destructive": True} if fn is durumari_request_cancel else {}),
+            # A submitted review, step choice or cancellation is final for every participant.
+            **(
+                {"destructive": True}
+                if fn
+                in (durumari_request_respond, durumari_request_decide, durumari_request_cancel)
+                else {}
+            ),
             required_scopes=["requests:read"] if read else ["requests:write"],
         )

@@ -396,7 +396,7 @@ class DeviceGateway:
             re.escape(ROOT)
             + r"/(?:current|challenges|deliveries|accounts|secrets(?:/[a-f0-9-]{36})?"
             + r"|targets/[a-f0-9-]{36}"
-            + r"|operations/[a-f0-9-]{36}|skills|secret-keys(?:/[a-f0-9-]{36})?"
+            + r"|operations/[a-f0-9-]{36}|skills|secret-keys(?:/[a-f0-9-]{36}|/batch-rotate)?"
             + r"|skill-devices(?:/[a-f0-9-]{36}/(?:challenges|deliveries))?)",
             path.split("?", 1)[0],
         ):
