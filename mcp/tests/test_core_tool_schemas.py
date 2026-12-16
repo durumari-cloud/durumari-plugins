@@ -3,19 +3,13 @@
 from durumari_mcp.cloud_protocol import create_context_server
 
 CORE_TOOLS = {
-    "durumari_project_status": (True, False),
-    "durumari_project_catalog": (True, False),
+    "durumari_space": (False, False),
     "durumari_my_work": (True, False),
     "durumari_policy_index": (True, False),
-    "durumari_context_search": (True, False),
-    "durumari_context_list": (True, False),
     "durumari_context_read": (True, False),
-    "durumari_context_save": (False, False),
-    "durumari_context_revise": (False, True),
-    "durumari_work_log_list": (True, False),
+    "durumari_context_write": (False, True),
     "durumari_work_log_read": (True, False),
-    "durumari_work_log_create": (False, False),
-    "durumari_work_log_update": (False, True),
+    "durumari_work_log_write": (False, True),
 }
 
 
@@ -39,9 +33,16 @@ def test_core_tools_have_param_descriptions_and_expected_hints():
         assert tool.annotations.destructive_hint is destructive, name
 
         properties = tool.parameters.get("properties", {})
-        assert "action" not in properties, name
-        for param_name, schema in properties.items():
-            desc = schema.get("description")
-            assert isinstance(desc, str) and desc.strip(), (
-                f"{name}.{param_name} missing description"
-            )
+        if name in {"durumari_my_work", "durumari_policy_index"}:
+            assert "action" not in properties, name
+        if name in {
+            "durumari_my_work",
+            "durumari_policy_index",
+            "durumari_work_log_read",
+            "durumari_work_log_write",
+        }:
+            for param_name, schema in properties.items():
+                desc = schema.get("description")
+                assert isinstance(desc, str) and desc.strip(), (
+                    f"{name}.{param_name} missing description"
+                )

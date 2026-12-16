@@ -135,8 +135,8 @@ def prepare(
         "next": (
             "Tell the person what was found (decisions, work logs, documents; the counts and "
             "a few titles), then ask them to open browser_url, pick what to keep and confirm. "
-            "Nothing is saved before that. Afterwards call durumari_resource_status with "
-            "task_ref for the created Context IDs."
+            "Nothing is saved before that. Afterwards call durumari_space "
+            "action=resource_status with task_ref for the created Context IDs."
         ),
     }
 
@@ -184,7 +184,8 @@ def prepare_notion(
             "Tell the person how many pages and databases were handed over (and what was "
             "left out), then ask them to open browser_url, choose a document type per "
             "database, pick pages and confirm. Nothing is saved before that; pages imported "
-            "earlier are skipped. Afterwards call durumari_resource_status with task_ref."
+            "earlier are skipped. Afterwards call durumari_space action=resource_status "
+            "with task_ref."
         ),
     }
 
@@ -303,7 +304,7 @@ def register_local_import_tools(
         origin; no transcript leaves the device. Secret-looking lines and .env files are
         dropped. The drafts are encrypted for a new import task; the returned
         browser_url carries the key. The person picks and confirms there; nothing is
-        saved before. Pending is not completion: check durumari_resource_status.
+        saved before. Pending is not completion: check durumari_space action=resource_status.
         """
         return safe(
             lambda: prepare(

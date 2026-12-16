@@ -18,7 +18,7 @@
 - 기본 위치 `hooks/hooks.json`은 쓰지 않는다. 같은 폴더를 읽는 Gemini 확장, Cursor, Copilot
   (Agent Plugins)이 그 경로를 자동으로 찾고 이벤트 이름이 달라서다. 시험이 두 매니페스트가
   같은 정의를 쓰고 나머지 호스트 매니페스트에는 훅이 없는지 확인한다.
-- matcher: `^(Bash|shell|local_shell|exec_command|unified_exec|apply_patch|Read|Grep|Write|Edit|MultiEdit|NotebookEdit|mcp__.+__durumari_file_upload)$`.
+- matcher: `^(Bash|shell|local_shell|exec_command|unified_exec|apply_patch|Read|Grep|Write|Edit|MultiEdit|NotebookEdit|mcp__.+__durumari_file_(?:upload|write))$`.
 - 명령: `command -v durumari-mcp >/dev/null 2>&1 && durumari-mcp secret-guard 2>/dev/null; exit 0`
   (제한 시간 5초). 런타임이 없으면 매 셸 호출마다 오류를 내지 않고 통과한다.
 - 출력은 두 호스트 공통의 `hookSpecificOutput.permissionDecision: "deny"`와
@@ -32,7 +32,7 @@
 | 규칙 | 예 | 안내 |
 | --- | --- | --- |
 | `issued-output` | pipe 없는 `gh auth token`, `security find-generic-password … -w`, `aws ecr get-login-password`, `gcloud auth print-access-token`, `op read`, `kubectl get secret -o yaml`, 파일로 리다이렉트, `$(gh auth token)` 치환 | `secret put NAME --from-cmd -- <발급 명령>` 또는 `… \| secret put NAME --stdin`, 사용은 `secret run` |
-| `sensitive-file` | `cat .env`, `grep KEY .env.local`, `cat < .env`, `find -name .env -exec cat`, `~/.aws/credentials`, `id_ed25519`, `*.key`; Claude Code `Read`·`Grep`(content); 로컬 MCP `durumari_file_upload`의 `file_path`(#581, 런타임도 같은 경로를 거부) | `secret list`, `.env.durumari` + `secret run`·`secret env` |
+| `sensitive-file` | `cat .env`, `grep KEY .env.local`, `cat < .env`, `find -name .env -exec cat`, `~/.aws/credentials`, `id_ed25519`, `*.key`; Claude Code `Read`·`Grep`(content); 로컬 MCP `durumari_file_write` action=`upload`(이전 `durumari_file_upload`)의 `file_path`(#581, 런타임도 같은 경로를 거부) | `secret list`, `.env.durumari` + `secret run`·`secret env` |
 | `env-dump` | `printenv`, `env`, `export -p`, `printenv OPENAI_API_KEY`, `env \| grep TOKEN` | `secret list`, `secret run --verbose` |
 | `secret-variable` | `echo $GITHUB_TOKEN`, `printf … "$DB_PASSWORD"`, `secret run --env FOO=… -- sh -c 'echo $FOO'` | `secret run --env VAR=NAME -- sh -c '<"$VAR"를 쓰는 명령>'` |
 | `guard-config` | Agent가 `.durumari/secret-guard.json`을 쓰기·지우기·`Edit`·`apply_patch` | 사람에게 요청 |

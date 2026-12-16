@@ -54,32 +54,20 @@ create_context_server(Fixture()).run(transport="stdio")
             tools_by_name = {tool.name: tool for tool in listed_tools}
             names = set(tools_by_name)
             assert names == {
-                "durumari_open_context_workspace",
+                "durumari_open_ui",
                 "durumari_context_explore",
-                "durumari_file_upload",
-                "durumari_file_upload_status",
-                "durumari_context_list",
-                "durumari_context_search",
                 "durumari_context_read",
-                "durumari_context_save",
-                "durumari_context_revise",
-                "durumari_context_version",
-                "durumari_context_operation",
+                "durumari_context_write",
                 "durumari_policy_index",
-                "durumari_project_status",
-                "durumari_context_related",
-                "durumari_glossary_read",
-                "durumari_glossary_submit",
+                "durumari_space",
+                "durumari_glossary",
             }
-            assert "Browse metadata for catalogs or new reports" not in tools_by_name[
-                "durumari_context_list"
-            ].description
-            assert "before Jira" not in tools_by_name["durumari_context_list"].description
-            assert "external tool, plugin or skill" not in tools_by_name[
-                "durumari_policy_index"
-            ].description
+            assert (
+                "external tool, plugin or skill"
+                not in tools_by_name["durumari_policy_index"].description
+            )
             assert "applicability conditions" in tools_by_name["durumari_policy_index"].description
-            status = await client.call_tool("durumari_project_status", {})
+            status = await client.call_tool("durumari_space", {"action": "status"})
             assert status.structured_content is None
             assert json.loads(status.content[0].text) == {"project_id": "synthetic", "ready": True}
             invalid = await client.call_tool("durumari_context_read", {"context_id": marker})

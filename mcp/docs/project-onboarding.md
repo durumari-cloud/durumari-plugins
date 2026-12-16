@@ -11,7 +11,7 @@
 기기·폴더마다 따로 승인한다. 연결 파일 복사로는 접근을 얻지 못한다. 폴더 이동·`git init`·저장소 분리 전에는 `context-status --change move|git-init|detach`로 재연결 필요 여부를 확인한다.
 
 ## 기존 자료 이전
-- 현행 이전은 사람이 고른 내용을 Agent가 일반 Context 저장(`durumari_context_save`)으로 하나씩 올리는 방식이다. 원본은 그대로 두고, 저장마다 서버 영수증을 확인한다([durumari-migrate 스킬](../../durumari-agent/skills/durumari-migrate/SKILL.md)).
+- 현행 이전은 사람이 고른 내용을 Agent가 일반 Context 저장(`durumari_context_write` action=`save`)으로 하나씩 올리는 방식이다. 원본은 그대로 두고, 저장마다 서버 영수증을 확인한다([durumari-migrate 스킬](../../durumari-agent/skills/durumari-migrate/SKILL.md)).
 - 서버 보관 문서는 웹의 보관 문서 화면에서 사람이 정확한 버전을 선택해 승인한다.
 - `project-import`·`project-export`는 폐기됐으며 실행하지 않고 현행 명령 안내를 반환한다. 이전은 durumari-migrate 스킬만 사용한다([연결 계약](connection-contract.md) 12절 결정 4).
 - 저장소 전체·대화 원문·비밀값·첨부를 자동으로 올리지 않는다.

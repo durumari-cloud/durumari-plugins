@@ -90,13 +90,13 @@ async def test_sdk_uses_typed_actions_and_explicit_immutable_target():
 
     async with Client(create_context_server(Operations())) as client:
         output = await client.call_tool(
-            "durumari_glossary_read",
+            "durumari_glossary",
             {"project_ref": "00000000-0000-0000-0000-000000000001", "query": "엠씨피"},
         )
         assert not output.is_error and json.loads(output.content[0].text) == {"items": []}
         assert sent[-1] == ("terms", {"q": "엠씨피"})
         invalid = await client.call_tool(
-            "durumari_glossary_submit", {"action": "review", "request_key": "k", "body": {}}
+            "durumari_glossary", {"action": "review", "request_key": "k", "body": {}}
         )
         assert invalid.is_error
 
@@ -141,8 +141,8 @@ async def test_discovery_candidate_is_returned_as_review_state_without_any_write
 
     async with Client(create_context_server(Operations())) as client:
         output = await client.call_tool(
-            "durumari_glossary_read",
-            {"project_ref": "00000000-0000-0000-0000-000000000001", "view": "candidates"},
+            "durumari_glossary",
+            {"project_ref": "00000000-0000-0000-0000-000000000001", "action": "candidates"},
         )
     assert json.loads(output.content[0].text) == candidate
     assert sent == ["candidates"]

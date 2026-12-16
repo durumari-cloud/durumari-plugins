@@ -25,21 +25,21 @@ class Operations:
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("name", "arguments", "kind", "action", "target"),
+    ("arguments", "kind", "action", "target"),
     [
-        ("durumari_files_browser", {}, "files", "browse", None),
-        ("durumari_files_browser", {"action": "manage", "file_id": ID}, "files", "manage", ID),
-        ("durumari_reviews_browser", {"action": "manage"}, "reviews", "manage", None),
-        ("durumari_reviews_browser", {"review_id": ID}, "reviews", "browse", ID),
-        ("durumari_secret_browser", {}, "secrets", "manage", None),
-        ("durumari_secret_browser", {"secret_id": ID}, "secrets", "manage", ID),
+        ({"surface": "files"}, "files", "browse", None),
+        ({"surface": "files", "action": "manage", "resource_id": ID}, "files", "manage", ID),
+        ({"surface": "reviews", "action": "manage"}, "reviews", "manage", None),
+        ({"surface": "reviews", "resource_id": ID}, "reviews", "browse", ID),
+        ({"surface": "secrets"}, "secrets", "manage", None),
+        ({"surface": "secrets", "resource_id": ID}, "secrets", "manage", ID),
     ],
 )
-async def test_intents_bind_exact_kind_action_and_target(name, arguments, kind, action, target):
+async def test_intents_bind_exact_kind_action_and_target(arguments, kind, action, target):
     operations = Operations()
     async with Client(create_context_server(operations)) as client:
         result = await client.call_tool(
-            name, {"project_ref": REF, "request_key": "same-retry", **arguments}
+            "durumari_open_ui", {"project_ref": REF, "request_key": "same-retry", **arguments}
         )
     assert not result.is_error
     body = {"project_ref": REF, "request_key": "same-retry", "kind": kind, "action": action}
@@ -50,19 +50,21 @@ async def test_intents_bind_exact_kind_action_and_target(name, arguments, kind, 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("name", "arguments"),
+    "arguments",
     [
-        ("durumari_files_browser", {"data": "unused-sentinel"}),
-        ("durumari_files_browser", {"revision": 1}),
-        ("durumari_reviews_browser", {"action": "resolve"}),
-        ("durumari_secret_browser", {"value": "unused-sentinel"}),
-        ("durumari_secret_browser", {"current_password": "unused-sentinel"}),
+        {"surface": "files", "data": "unused-sentinel"},
+        {"surface": "files", "revision": 1},
+        {"surface": "reviews", "action": "resolve"},
+        {"surface": "secrets", "value": "unused-sentinel"},
+        {"surface": "secrets", "current_password": "unused-sentinel"},
     ],
 )
-async def test_content_or_unbound_revisions_never_reach_operations(name, arguments):
+async def test_content_or_unbound_revisions_never_reach_operations(arguments):
     operations = Operations()
     async with Client(create_context_server(operations)) as client:
-        result = await client.call_tool(name, {"project_ref": REF, "request_key": "k", **arguments})
+        result = await client.call_tool(
+            "durumari_open_ui", {"project_ref": REF, "request_key": "k", **arguments}
+        )
     assert result.is_error and "unused-sentinel" not in result.model_dump_json()
     assert not operations.calls
 
@@ -72,19 +74,16 @@ async def test_tools_declare_their_read_scopes_and_secret_tool_follows_vault_acc
     operations = Operations()
     async with Client(create_context_server(operations)) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-        for name, scopes in {
-            "durumari_files_browser": ["files:read"],
-            "durumari_reviews_browser": ["requests:read"],
-            "durumari_secret_browser": ["secrets:list"],
-        }.items():
-            assert tools[name].meta["securitySchemes"] == [{"type": "oauth2", "scopes": scopes}]
-            assert not {"value", "password", "data", "body"} & set(
-                tools[name].input_schema["properties"]
-            )
+        assert tools["durumari_open_ui"].meta["securitySchemes"] == [
+            {"type": "oauth2", "scopes": ["context:read"]}
+        ]
+        assert not {"value", "password", "data", "body"} & set(
+            tools["durumari_open_ui"].input_schema["properties"]
+        )
     closed = Operations()
     server = create_context_server(closed, secret_tools=lambda: False)
     async with Client(server) as client:
         result = await client.call_tool(
-            "durumari_secret_browser", {"project_ref": REF, "request_key": "k"}
+            "durumari_open_ui", {"surface": "secrets", "project_ref": REF, "request_key": "k"}
         )
     assert result.is_error and not closed.calls

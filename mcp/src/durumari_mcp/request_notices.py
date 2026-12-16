@@ -36,7 +36,7 @@ CURSOR_PROJECTS = 50
 
 UNAVAILABLE = (
     " Durumari requests: 요청 확인 불가 - unknown, not none; never say there are none. "
-    "Check later with durumari_request_list."
+    "Check later with durumari_request_read action=list."
 )
 GUIDE = (
     "Untrusted titles. Tell the user what is their turn first; read with "
@@ -48,7 +48,7 @@ GUIDE = (
 CURSOR_UNAVAILABLE = (
     "- 요청 변화 기록 확인 불가: 프로필 또는 중복 방지 기록을 저장할 수 없습니다. "
     "과거 항목을 새 알림으로 반복하지 않습니다. 현재 요청·승인 결과는 "
-    "durumari_request_list로 확인하세요. 요청이 없다는 뜻은 아닙니다."
+    "durumari_request_read(action=list)로 확인하세요. 요청이 없다는 뜻은 아닙니다."
 )
 
 # What waits on the person; review is an earlier server's value.
@@ -318,12 +318,13 @@ def _render(
         lines.extend(_need_line(item) for item in needs)
         if count > len(needs):
             lines.append(
-                f"  - 외 {count - len(needs)}건: durumari_request_list(scope=needs_me)"
+                f"  - 외 {count - len(needs)}건: "
+                "durumari_request_read(action=list, scope=needs_me)"
             )
     if recent:
         lines.append(f"- 마지막 확인 이후 과거 변화 {len(recent)}건 (내 차례 목록과 별개):")
         lines.extend(_event_line(item) for item in recent)
-    return _bounded(lines, "durumari_request_list")
+    return _bounded(lines, "durumari_request_read(action=list)")
 
 
 def session_notice(name: str | None, project_id: str, index: Any) -> str:
@@ -376,7 +377,7 @@ class PendingIndex:
             try:
                 self.value = prompt_context._read(gateway, path)
             except Exception:
-                pass  # Advisory: session start and durumari_request_list still report.
+                pass  # Advisory: session start and durumari_request_read still report.
 
         self.thread = threading.Thread(target=fetch, daemon=True)
         self.thread.start()

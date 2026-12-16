@@ -31,20 +31,20 @@
 ### 2.2 runtime 명령 (`durumari-mcp`)
 `context-connect`, `context-status`, `context-remove`, `context-serve`(MCP 서버), `context <list|search|read|save|revise|delete|restore|history|operation>`(CLI), `update`/`release-install`, `project-skills`, `project-device`, `secret <put|list|info|status|run|env|cache>`(값은 파이프·자식 환경으로만, 출력 없음:·248), `device <add|status|forget>`(이 컴퓨터의 CLI 기기: 폴더 연결 없이 비밀값을 쓰는 승인된 기기, `docs/secret-run.md` 5절, #159), `prompt-context`(질문별 관련 Context 주입 훅:).
 
-### 2.3 MCP 도구 (`context-serve`, 14개)
-`durumari_context_search`, `durumari_context_list`, `durumari_context_read`, `durumari_context_related`, `durumari_context_save`, `durumari_context_revise`, `durumari_context_version`, `durumari_context_operation`, `durumari_policy_index`, `durumari_project_status`, `durumari_skill_list`, `durumari_skill_read`, `durumari_secret_list`, `durumari_secret_status`.
+### 2.3 MCP 도구 (`context-serve`, 기본 core 21개)
+Wave 2D(#853) 이후 기본 연결(core): `durumari_space`, `durumari_my_work`, `durumari_policy_index`, `durumari_account_search`, `durumari_context_read`(read·list·search·account_search·related·operation·history), `durumari_context_write`(save·revise·delete·restore), `durumari_context_manage`, `durumari_glossary`, `durumari_graph`, `durumari_document_type`, `durumari_work_log_read`, `durumari_work_log_write`, `durumari_request_read`, `durumari_request_write`, `durumari_proposal_read`, `durumari_proposal_write`, `durumari_skill_read`, `durumari_secret_list`, `durumari_secret_status`, `durumari_file_read`, `durumari_file_write`. 나머지(admin·skills·worklog_ext·transcripts·chat·secrets·boards·ui)는 `?toolsets=`로 더한다 (`durumari.cloud_context.mcp_transport.TOOLSET_GROUPS`).
 
 비밀값 도구 두 개는 읽기 전용(title·readOnlyHint)이며 metadata 권한이 있는 이름·버전·상태만 반환한다. 값·등록·교체·삭제·공유 도구는 없다. 새 값 등록은 로컬 `durumari-mcp secret put`(파이프)으로만 한다. 같은 이름 교체는 `secret put NAME --stdin --replace`로 요청만 하고(값은 암호화 보관, 항상 승인 필요), 실제 교체는 보안 화면에서 비밀번호 재확인 후 승인할 때만 일어난다(쓰기 권한 없거나 없는 이름은 같은 `secret_not_found`). `--kind token --expires-on YYYY-MM-DD|--no-expiry --issuance-url URL --rotation-url URL`은 웹 양식과 같은 토큰 메타데이터(`TokenMetadata`)를, `--kind file --filename NAME`은 파일 한 개를 값과 함께 보낸다. 메타데이터는 값이 아니므로 승인 화면 계획 행에 보이고, 목록·정보는 `kind`·`expires_on`을 돌려준다. 토큰 교체는 새 토큰 메타데이터가 있어야 하고, 텍스트는 토큰으로 바꿀 수 있으며, 파일 교체는 보안 화면에서 한다(#389, 0.4.135+). Streamable HTTP(`/api/v2/mcp`)도 같은 두 도구를 공개한다. **[현행]**
 
-도구 노출은 요청 URL이 아니라 토큰의 연결 종류로 정한다. Agent 기기 연결은 위 도구 전부를 본다. 공간 고정 Chat과 계정 연결(Chat OAuth·native `account-connect` 모두)은 SECURE `secrets:list`를 승인한 뒤에만 `durumari_secret_list`·`durumari_secret_status`를 보며, 요청마다 `project_ref` 또는 `target_project_id`로 지정한 공간의 이름·상태만 받는다(REST `GET /api/v2/agent/context/secrets`). 값 사용·등록은 승인된 기기(CLI·앱·브라우저 확장)만 한다(Context a6617959). CLI의 승인된 기기는 폴더 연결이거나, 사람이 본인 확인으로 한 번 승인한 CLI 기기다. CLI 기기의 로그인(`mpd_`)은 `/api/v2/agent/cli-devices/**`만 받으며 Context·MCP 경로는 인식하지 않는다(Context 2de33c88). `durumari_context_related`는 이웃 문서의 관계·제목·ID만 준다(`docs/context-neighbors.md`). **[현행]** (·245·247)
+도구 노출은 요청 URL이 아니라 토큰의 연결 종류로 정한다. Agent 기기 연결은 위 도구 전부를 본다. 공간 고정 Chat과 계정 연결(Chat OAuth·native `account-connect` 모두)은 SECURE `secrets:list`를 승인한 뒤에만 `durumari_secret_list`·`durumari_secret_status`를 보며, 요청마다 `project_ref` 또는 `target_project_id`로 지정한 공간의 이름·상태만 받는다(REST `GET /api/v2/agent/context/secrets`). 값 사용·등록은 승인된 기기(CLI·앱·브라우저 확장)만 한다(Context a6617959). CLI의 승인된 기기는 폴더 연결이거나, 사람이 본인 확인으로 한 번 승인한 CLI 기기다. CLI 기기의 로그인(`mpd_`)은 `/api/v2/agent/cli-devices/**`만 받으며 Context·MCP 경로는 인식하지 않는다(Context 2de33c88). `durumari_context_read` action=`related`는 이웃 문서의 관계·제목·ID만 준다(`docs/context-neighbors.md`). **[현행]** (·245·247)
 
 `durumari_policy_index`는 인자 없이 부르면 시작 색인을 준다. 전체 행이 예산에 들어가지 않으면 기존 크기 안에서 적용 조건을 줄여(끝에 `…`. `when_truncated`는 원문이 160자를 넘을 때만) 더 많은 Policy를 싣고, 그래도 남으면 `truncated`와 `next_after`를 준다. `after=next_after`로 이어 읽고, `after=0`부터 읽으면 적용 조건을 160자까지 준다. 인자를 모르는 옛 클라이언트와 hook도 시작 색인의 행은 그대로 읽는다.
 
 서버 안내문은 HTTP 서버가 덧붙이는 문구까지 2,048자 이내다(Claude Code의 전달 상한). 안전 규칙은 안내문에, 한 도구의 절차는 그 도구 설명에, 실패 뒤 절차는 `error.details.next_step`에 둔다.
 
-`durumari_document_types`는 공간의 문서 유형(표준·사용자 정의)과 기본·추가 컬럼을 웹 문서 유형 화면과 같은 목록으로 주는 읽기 전용 도구다. 프로젝트 고정 연결은 자기 공간, 계정 연결은 `target_project_id` 또는 `project_ref`로 대상을 정하며 다른 읽기 도구와 같은 검사를 거친다. 계정 연결의 `durumari_account_search`는 웹 통합 검색과 같은 서비스로 연결이 읽을 수 있는 종류를 한 번에 찾는다. **[현행]**
+`durumari_document_type` action=`list`는 공간의 문서 유형(표준·사용자 정의)과 기본·추가 컬럼을 웹 문서 유형 화면과 같은 목록으로 주는 읽기 전용 도구다. 프로젝트 고정 연결은 자기 공간, 계정 연결은 `target_project_id` 또는 `project_ref`로 대상을 정하며 다른 읽기 도구와 같은 검사를 거친다. 계정 연결의 `durumari_account_search`는 웹 통합 검색과 같은 서비스로 연결이 읽을 수 있는 종류를 한 번에 찾는다. **[현행]**
 
-계정 연결이 공간을 지정하지 않으면 서버가 `project_selection_required`(409)에 `accessible_spaces`·`next_action`(`retry_with_target_project_id`, `project_ref` 전용 도구는 `select_with_durumari_project_select`)을 담아 돌려주고, `durumari_project_status`도 같은 목록을 준다. 읽을 수 있는 공간이 하나뿐이면 Context 읽기는 그 공간으로 처리한다(`target_source: only_readable_space`). 쓰기·접수 확인·회의록 같은 작업 도구는 항상 대상을 지정한다. `durumari_project_catalog`는 `conversation_ref` 없이 읽기 전용으로 공간 목록을 주고, `durumari_my_work`는 공간을 가로질러 내 미완료 작업 기록과 내 처리가 필요한 검토 요청을 준다. **[현행]** (2026-11-18 ChatGPT 공간 선택 보고)
+계정 연결이 공간을 지정하지 않으면 서버가 `project_selection_required`(409)에 `accessible_spaces`·`next_action`(`retry_with_target_project_id`, `project_ref` 전용 도구는 `select_with_durumari_space`)을 담아 돌려주고, `durumari_space` action=`status`도 같은 목록을 준다. 읽을 수 있는 공간이 하나뿐이면 Context 읽기는 그 공간으로 처리한다(`target_source: only_readable_space`). 쓰기·접수 확인·회의록 같은 작업 도구는 항상 대상을 지정한다. `durumari_space` action=`catalog`는 `conversation_ref` 없이 읽기 전용으로 공간 목록을 주고, `durumari_my_work`는 공간을 가로질러 내 미완료 작업 기록과 내 처리가 필요한 검토 요청을 준다. **[현행]** (2026-11-18 ChatGPT 공간 선택 보고)
 
 ### 2.4 폐기한 명령
 
@@ -109,11 +109,11 @@
 ## 7. 저장 계약
 
 - 쓰기(`save`, `revise`, `version`)는 안정적인 `request_key`를 쓴다. **서버 영수증의 `status=stored`만 저장 완료다.**
-- 응답이 끊기면 같은 키로 `durumari_context_operation`을 조회한다. 새 키로 다시 쓰지 않는다.
+- 응답이 끊기면 같은 키로 `durumari_context_read` action=`operation`을 조회한다. 새 키로 다시 쓰지 않는다.
 - 같은 키로 같은 변경을 다시 보내면 서버 영수증이든 로컬 큐의 영수증이든 같은 `context_id`·`revision`과 `replayed: true`를 낸다. 다른 변경이면 `context_idempotency_conflict`다 **[현행]**.
 - activate 없는 restore는 효력 없는 `stale` 새 버전이다. 기본 보기에는 절이 나오지 않고 `--revision`으로 읽는다. CLI 결과는 `state: stale`과 `next_action: read_with_revision_or_restore_with_activate`를 덧붙인다. 현재 문서로 되살릴 때만 `activate: true`를 쓴다 **[현행]**.
 - 미확인 요청은 로컬 암호화 큐에 남고 임의로 폐기하지 않는다.
-- `status`(CLI·MCP `durumari_project_status`)의 `pending_writes`는 **연결 전체**의 미확인 쓰기 수이고, `pending_writes_this_session`은 현재 세션만 센다(결정 6) **[현행]**. Stop 훅 알림은 세션 기준이다.
+- `status`(CLI·MCP `durumari_space` action=`status`)의 `pending_writes`는 **연결 전체**의 미확인 쓰기 수이고, `pending_writes_this_session`은 현재 세션만 센다(결정 6) **[현행]**. Stop 훅 알림은 세션 기준이다.
 
 ## 8. 제거 계약
 

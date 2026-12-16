@@ -8,12 +8,28 @@ import json
 import re
 from collections.abc import Callable
 from functools import wraps
-from typing import Any, cast
+from typing import Annotated, Any, Literal, cast
 
 from mcp.server import MCPServer
 from mcp.types import CallToolResult, TextContent
+from pydantic import Field
 
-from .activity_assets import render_activity_html
+from .activity_assets import entrypoint_icons, render_activity_html
+
+ENTRYPOINT_TITLE = "Durumari"
+ENTRYPOINT_LOCALES: dict[str, dict[str, str]] = {
+    "ko": {
+        "title": "두루마리",
+        "description": (
+            "두루마리 작업 공간이나 사람용 브라우저 화면을 엽니다.\n\n"
+            "surface: workspace(플러그인 화면), projects(클라우드·공간 선택; "
+            "conversation_ref, expected_revision, request_key), "
+            "contexts/files/reviews/secrets(자원 브라우저; project_ref, request_key, "
+            "선택 resource_id/revision, action browse|manage), "
+            "context_result(확정된 쓰기 결과; project_ref, request_key, stored_request_key)."
+        ),
+    }
+}
 
 UI_URI = "ui://durumari/context-activity/v1.html"
 UI_META: dict[str, Any] = {"ui": {"resourceUri": UI_URI}}
@@ -29,25 +45,16 @@ ENTRY_META: dict[str, Any] = {
 
 ACTIONS = {
     "durumari_context_read": "read",
-    "durumari_context_save": "create",
-    "durumari_context_revise": "patch",
-    "durumari_context_version": "version",
-    "durumari_context_operation": "recover",
+    "durumari_context_write": "create",
 }
 
 DOMAIN_TOOLS = {
-    "durumari_context_save",
-    "durumari_context_revise",
-    "durumari_context_version",
-    "durumari_context_operation",
-    "durumari_glossary_read",
-    "durumari_glossary_submit",
+    "durumari_context_write",
+    "durumari_glossary",
     "durumari_request_read",
-    "durumari_request_create",
-    "durumari_request_note",
-    "durumari_request_revise",
+    "durumari_request_write",
     "durumari_context_import",
-    "durumari_resource_status",
+    "durumari_space",
     "durumari_secret_list",
     "durumari_secret_status",
     "durumari_secret_request",
@@ -175,11 +182,15 @@ def saved_title_of(name: str, arguments: dict[str, Any], value: dict[str, Any]) 
     """
     if value.get("status") != "stored":
         return None
-    if name == "durumari_context_save":
-        title = arguments.get("title")
-    elif name == "durumari_context_revise":
-        changes = arguments.get("changes")
-        title = changes.get("title") if isinstance(changes, dict) else None
+    if name == "durumari_context_write":
+        action = arguments.get("action", "save")
+        if action == "save":
+            title = arguments.get("title")
+        elif action == "revise":
+            changes = arguments.get("changes")
+            title = changes.get("title") if isinstance(changes, dict) else None
+        else:
+            return None
     else:
         return None
     if not isinstance(title, str) or not title.strip():
@@ -192,10 +203,7 @@ def saved_title_of(name: str, arguments: dict[str, Any], value: dict[str, Any]) 
 # (Claude Code's local folder connection, 2026-12-07) left only an error. The text is read
 # here, by the same connection right after the write, and travels in the view metadata.
 SAVED_DOCUMENT_TOOLS = {
-    "durumari_context_save",
-    "durumari_context_revise",
-    "durumari_context_version",
-    "durumari_context_operation",
+    "durumari_context_write",
 }
 SAVED_DOCUMENT_BUDGET = 4000
 ERROR_CODE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -337,34 +345,129 @@ def decorate_tool(tool: Any, sibling: Callable[[str], Any] | None = None) -> Non
     tool.fn = presented
 
 
-def register_activity_tools(client: Any, register: Any) -> None:
+def register_activity_tools(
+    client: Any,
+    register: Any,
+    *,
+    secret_tools: Callable[[], bool] | None = None,
+) -> None:
+    from mcp.server.mcpserver.exceptions import ToolError
+
     from durumari_mcp.cloud_protocol import Key, Reference, safe
 
-    def durumari_open_context_workspace() -> CallToolResult:
-        """Open Durumari's Context workspace from the host's plugin menu.
+    def durumari_open_ui(
+        surface: Literal[
+            "workspace",
+            "projects",
+            "contexts",
+            "files",
+            "reviews",
+            "secrets",
+            "context_result",
+        ],
+        action: Literal["browse", "manage"] = "browse",
+        project_ref: Reference | None = None,
+        request_key: Key | None = None,
+        resource_id: Reference | None = None,
+        revision: Annotated[int | None, Field(ge=1, strict=True)] = None,
+        conversation_ref: Reference | None = None,
+        expected_revision: Annotated[int | None, Field(ge=0, strict=True)] = None,
+        stored_request_key: Key | None = None,
+    ) -> CallToolResult:
+        """Open a Durumari workspace or human browser surface.
 
-        The view starts without a selected space; it never borrows another chat's
-        selection. This entrypoint does not grant permissions or read documents.
+        Surfaces: workspace (plugin UI), projects (cloud/space chooser; conversation_ref,
+        expected_revision, request_key), contexts/files/reviews/secrets (resource browser;
+        project_ref, request_key, optional resource_id/revision, action browse|manage),
+        context_result (confirmed write view; project_ref, request_key, stored_request_key).
         """
-        return CallToolResult(
-            content=[TextContent(type="text", text="두루마리 Context 화면을 열었어요.")],
-            structured_content={
-                "activity": {
-                    "schema_version": 1,
-                    "action": "open",
-                    "outcome": "ready",
-                    "navigation": callable(getattr(client, "projects", None)),
-                }
-            },
+        if surface == "workspace":
+            return CallToolResult(
+                content=[TextContent(type="text", text="두루마리 Context 화면을 열었어요.")],
+                structured_content={
+                    "activity": {
+                        "schema_version": 1,
+                        "action": "open",
+                        "outcome": "ready",
+                        "navigation": callable(getattr(client, "projects", None)),
+                    }
+                },
+            )
+        if surface == "projects":
+            projects = getattr(client, "projects", None)
+            if (
+                not callable(projects)
+                or conversation_ref is None
+                or expected_revision is None
+                or request_key is None
+            ):
+                raise ToolError("invalid_tool_arguments")
+            return safe(
+                lambda: projects(
+                    "browser",
+                    {
+                        "conversation_ref": conversation_ref,
+                        "expected_revision": expected_revision,
+                        "request_key": request_key,
+                    },
+                )
+            )
+        resources = getattr(client, "resources", None)
+        if not callable(resources) or project_ref is None or request_key is None:
+            raise ToolError("invalid_tool_arguments")
+        if surface == "context_result":
+            if stored_request_key is None:
+                raise ToolError("invalid_tool_arguments")
+
+            def begin_result() -> dict[str, Any]:
+                target = client.targeted(project_ref)
+                saved = target.operation(stored_request_key)
+                card = activity_result(saved, "recover")
+                if card["outcome"] != "stored":
+                    return cast(dict[str, Any], saved)
+                task = resources(
+                    "begin",
+                    {
+                        "project_ref": project_ref,
+                        "request_key": request_key,
+                        "kind": "context_activity",
+                        "action": "browse",
+                        "resource_id": saved["context_id"],
+                        "revision": saved["revision"],
+                    },
+                )
+                return {**task, "activity": card}
+
+            return safe(begin_result)
+        if surface == "secrets" and secret_tools is not None and not secret_tools():
+            raise ToolError("tool_unavailable")
+        kind = "contexts" if surface == "contexts" else surface
+        begin_action = (
+            "browse" if surface == "contexts" else ("manage" if surface == "secrets" else action)
         )
+        body: dict[str, Any] = {
+            "project_ref": project_ref,
+            "request_key": request_key,
+            "kind": kind,
+            "action": begin_action,
+        }
+        if resource_id is not None:
+            body["resource_id"] = resource_id
+        if revision is not None:
+            if resource_id is None:
+                raise ToolError("invalid_tool_arguments")
+            body["revision"] = revision
+        return safe(lambda: resources("begin", body))
 
     register(
-        durumari_open_context_workspace,
-        title="Open the Context workspace",
-        read=True,
+        durumari_open_ui,
+        title=ENTRYPOINT_TITLE,
+        icons=entrypoint_icons(),
+        locales=ENTRYPOINT_LOCALES,
+        destructive=True,
         meta=ENTRY_META,
+        required_scopes=["context:read"],
     )
-    from mcp.server.mcpserver.exceptions import ToolError
 
     from durumari_mcp.exploration import register_exploration_tools
 
@@ -377,51 +480,6 @@ def register_activity_tools(client: Any, register: Any) -> None:
         return client
 
     register_exploration_tools(exploration_target, register)
-    resources = getattr(client, "resources", None)
-    if not callable(resources):
-        return
-
-    def durumari_context_result_browser(
-        project_ref: Reference,
-        request_key: Key,
-        stored_request_key: Key,
-    ) -> CallToolResult:
-        """Open a server-confirmed write result in an authenticated browser.
-
-        Offer browser_url for a confirmed write when inline result UI is unavailable.
-
-        Use the original write's project_ref/stored_request_key. request_key is a
-        separate stable key for this view. After opening browser_url recover the
-        same task_ref with resource_status. completed means display acknowledgment,
-        not another save. An unknown write must be recovered before opening a view.
-        """
-
-        def begin() -> dict[str, Any]:
-            target = client.targeted(project_ref)
-            saved = target.operation(stored_request_key)
-            card = activity_result(saved, "recover")
-            if card["outcome"] != "stored":
-                return cast(dict[str, Any], saved)
-            task = resources(
-                "begin",
-                {
-                    "project_ref": project_ref,
-                    "request_key": request_key,
-                    "kind": "context_activity",
-                    "action": "browse",
-                    "resource_id": saved["context_id"],
-                    "revision": saved["revision"],
-                },
-            )
-            return {**task, "activity": card}
-
-        return safe(begin)
-
-    register(
-        durumari_context_result_browser,
-        title="Show the saved Context",
-        required_scopes=["context:read"],
-    )
 
 
 def register_activity_resource(server: MCPServer) -> None:

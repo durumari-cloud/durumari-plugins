@@ -3,7 +3,7 @@
 The tool only opens an import task bound to the conversation's project_ref. The
 person supplies and selects the source text or export files in the browser; the
 model never sends source bodies here and recovers created Context IDs, revisions
-and source hashes with durumari_resource_status.
+and source hashes with durumari_space action=resource_status.
 """
 
 from collections.abc import Callable
@@ -35,8 +35,8 @@ def register_import_tools(
         The person supplies and selects source material. This does not retrieve a
         host's inaccessible chat history. Sources remain intact; duplicates are
         skipped by default. Open browser_url and recover verified created IDs with
-        durumari_resource_status. Pending is not completion. Notion page content already
-        in the conversation goes to durumari_notion_import_prepare.
+        durumari_space action=resource_status. Pending is not completion. Notion page
+        content already in the conversation goes to durumari_notion_import_prepare.
         """
         body = {
             "project_ref": project_ref,

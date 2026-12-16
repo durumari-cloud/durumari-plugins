@@ -39,18 +39,28 @@ def test_presentation_failure_never_replaces_the_original_committed_receipt(text
 
 @pytest.mark.anyio
 async def test_real_sdk_registers_navigation_and_serves_self_contained_ui():
+    import base64
+
     async with Client(create_context_server(SyntheticOperations())) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-        entry = tools["durumari_open_context_workspace"]
-        assert entry.title == "Open the Context workspace"
-        for name in ("durumari_context_read", "durumari_context_save", "durumari_context_revise"):
+        entry = tools["durumari_open_ui"]
+        assert entry.title == "Durumari"
+        assert entry.annotations is not None and entry.annotations.title == "Durumari"
+        assert entry.icons is not None and [icon.theme for icon in entry.icons] == ["light", "dark"]
+        icons_dir = Path(__file__).parents[1] / "src" / "durumari_mcp" / "activity_assets" / "icons"
+        for icon in entry.icons:
+            raw = (icons_dir / f"mari-{icon.theme}.svg").read_bytes()
+            assert icon.src == f"data:image/svg+xml;base64,{base64.b64encode(raw).decode('ascii')}"
+            assert icon.mime_type == "image/svg+xml"
+            assert icon.sizes == ["20x20"]
+        for name in ("durumari_context_read", "durumari_context_write"):
             assert tools[name].meta["ui"]["resourceUri"] == entry.meta["ui"]["resourceUri"]
         assert entry.meta["openai/ui"]["entrypoints"] == [
             {"type": "global"},
             {"type": "thread"},
         ]
-        assert not entry.input_schema.get("required")
-        opened = await client.call_tool("durumari_open_context_workspace", {})
+        assert entry.input_schema.get("required") == ["surface"]
+        opened = await client.call_tool("durumari_open_ui", {"surface": "workspace"})
         assert opened.structured_content["activity"]["outcome"] == "ready"
         resource = await client.read_resource(entry.meta["ui"]["resourceUri"])
         assert resource.contents[0].meta["openai/ui"] == {
@@ -67,6 +77,35 @@ async def test_real_sdk_registers_navigation_and_serves_self_contained_ui():
         assert "data:font/woff2;base64," in html
         assert "data:image/svg+xml;base64," in html
         assert "url('./wanted-" not in html
+
+
+@pytest.mark.anyio
+async def test_entrypoint_title_localizes_by_caller_language_and_keeps_theme_icons(monkeypatch):
+    from durumari_mcp import cloud_protocol
+
+    server = create_context_server(SyntheticOperations())
+    assert server.catalog_defaults["durumari_open_ui"]["title"] == "Durumari"
+    assert (
+        server.catalog_defaults["durumari_open_ui"]["locales"]["ko"]["title"]
+        == "두루마리"
+    )
+    assert server.icons is not None and [icon.theme for icon in server.icons] == ["light", "dark"]
+
+    monkeypatch.setattr(cloud_protocol, "caller_language", lambda: "ko")
+    ko_tools = {tool.name: tool for tool in await server.list_tools()}
+    ko_entry = ko_tools["durumari_open_ui"]
+    assert ko_entry.title == "두루마리"
+    assert ko_entry.annotations is not None and ko_entry.annotations.title == "두루마리"
+    assert ko_entry.icons is not None and [icon.theme for icon in ko_entry.icons] == [
+        "light",
+        "dark",
+    ]
+
+    monkeypatch.setattr(cloud_protocol, "caller_language", lambda: "en")
+    en_tools = {tool.name: tool for tool in await server.list_tools()}
+    en_entry = en_tools["durumari_open_ui"]
+    assert en_entry.title == "Durumari"
+    assert en_entry.annotations is not None and en_entry.annotations.title == "Durumari"
 
 
 def test_widget_bundles_original_figma_assets_and_generated_font_subsets():
@@ -149,8 +188,9 @@ async def test_card_does_not_change_the_original_text_receipt_or_write_twice():
     operations = SyntheticOperations()
     async with Client(create_context_server(operations)) as client:
         result = await client.call_tool(
-            "durumari_context_save",
+            "durumari_context_write",
             {
+                "action": "save",
                 "request_key": "one-write",
                 "title": "Result",
                 "body": "Only original text",
@@ -543,11 +583,11 @@ def test_stored_write_card_names_its_document_and_account_target():
     def save(**_: object) -> CallToolResult:
         return CallToolResult(content=[TextContent(type="text", text=json.dumps(receipt))])
 
-    tool = SimpleNamespace(name="durumari_context_save", fn=save, meta=None)
+    tool = SimpleNamespace(name="durumari_context_write", fn=save, meta=None)
     decorate_tool(tool)
     domain = tool.fn(title="  배포 순서 합의 ", body="b", target_project_id="p" * 8).meta["domain"]
     assert domain == {
-        "tool": "durumari_context_save",
+        "tool": "durumari_context_write",
         "target_project_id": "p" * 8,
         "title": "배포 순서 합의",
     }
@@ -557,11 +597,13 @@ def test_stored_write_card_names_its_document_and_account_target():
             content=[TextContent(type="text", text=json.dumps({**receipt, "revision": 2}))]
         )
 
-    patched = SimpleNamespace(name="durumari_context_revise", fn=revise, meta=None)
+    patched = SimpleNamespace(name="durumari_context_write", fn=revise, meta=None)
     decorate_tool(patched)
-    renamed = patched.fn(context_id="c", base_revision=1, changes={"title": "새 제목"})
+    renamed = patched.fn(
+        action="revise", context_id="c", base_revision=1, changes={"title": "새 제목"}
+    )
     assert renamed.meta["domain"]["title"] == "새 제목"
-    untitled = patched.fn(context_id="c", base_revision=1, changes={"body": "x"})
+    untitled = patched.fn(action="revise", context_id="c", base_revision=1, changes={"body": "x"})
     assert "title" not in untitled.meta["domain"]
 
     def unknown(**_: object) -> CallToolResult:
@@ -569,7 +611,7 @@ def test_stored_write_card_names_its_document_and_account_target():
             content=[TextContent(type="text", text=json.dumps({"error": {"code": "x"}}))]
         )
 
-    failed = SimpleNamespace(name="durumari_context_save", fn=unknown, meta=None)
+    failed = SimpleNamespace(name="durumari_context_write", fn=unknown, meta=None)
     decorate_tool(failed)
     # An unconfirmed write never names a title as if it were saved.
     assert "title" not in failed.fn(title="t", body="b").meta["domain"]
@@ -602,9 +644,11 @@ def test_stored_write_card_carries_the_saved_text_without_a_host_call():
     def revise(**_: object) -> CallToolResult:
         return CallToolResult(content=[TextContent(type="text", text=json.dumps(receipt))])
 
-    tool = SimpleNamespace(name="durumari_context_revise", fn=revise, meta=None)
+    tool = SimpleNamespace(name="durumari_context_write", fn=revise, meta=None)
     decorate_tool(tool, lambda name: reader if name == reader.name else None)
-    domain = tool.fn(context_id="c", changes={"body": "x"}, target_project_id="p").meta["domain"]
+    domain = tool.fn(
+        action="revise", context_id="c", changes={"body": "x"}, target_project_id="p"
+    ).meta["domain"]
     assert reads == [
         {
             "context_id": "c",
@@ -623,7 +667,7 @@ def test_stored_write_card_carries_the_saved_text_without_a_host_call():
         "truncated": True,
     }
     # The model's own result is the receipt alone.
-    assert "본문" not in tool.fn(context_id="c", changes={}).content[0].text
+    assert "본문" not in tool.fn(action="revise", context_id="c", changes={}).content[0].text
 
 
 @pytest.mark.parametrize(
@@ -647,10 +691,8 @@ def test_saved_text_that_cannot_be_read_names_the_reason_and_keeps_the_receipt(a
 
     reader = SimpleNamespace(name="durumari_context_read", fn=read, meta=None)
     tool = SimpleNamespace(
-        name="durumari_context_save",
-        fn=lambda **_: CallToolResult(
-            content=[TextContent(type="text", text=json.dumps(receipt))]
-        ),
+        name="durumari_context_write",
+        fn=lambda **_: CallToolResult(content=[TextContent(type="text", text=json.dumps(receipt))]),
         meta=None,
     )
     decorate_tool(tool, lambda name: reader)
@@ -669,8 +711,8 @@ def test_delete_and_unconfirmed_writes_never_read_back():
     )
     deleted = {"status": "stored", "project_id": "p", "context_id": "c", "revision": 4}
     for name, value, arguments in [
-        ("durumari_context_version", deleted, {"action": "delete", "context_id": "c"}),
-        ("durumari_context_save", {"status": "pending", "request_key": "k"}, {"title": "t"}),
+        ("durumari_context_write", deleted, {"action": "delete", "context_id": "c"}),
+        ("durumari_context_write", {"status": "pending", "request_key": "k"}, {"title": "t"}),
     ]:
         tool = SimpleNamespace(
             name=name,

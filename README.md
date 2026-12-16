@@ -1,4 +1,6 @@
-# Durumari plugins
+# 두루마리 (Durumari) plugins
+
+[두루마리](https://durumari.cloud/ko)는 AI 에이전트와 팀이 함께 사용하는 맥락 저장소입니다. [설치와 연결](https://durumari.cloud/ko/downloads) · [사용 가이드](https://durumari.cloud/ko/guide)
 
 Agent and Chat plugins for [Durumari](https://app.durumari.cloud): shared project
 Context, decisions, work logs, Skills and secret references for coding Agents and Chat

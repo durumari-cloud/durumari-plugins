@@ -88,13 +88,14 @@ def test_remote_git_import_has_no_local_checkout_or_sync_interface(tmp_path):
         }
         & tools.keys()
     )
-    tools["durumari_skill_import_git"](
-        URL,
-        "1.2.0",
-        "skills/team",
-        "release",
-        [Requirement(name="api_token", kind="api_token")],
-        ID,
+    tools["durumari_skill_manage"](
+        action="import_git",
+        repository_url=URL,
+        version="1.2.0",
+        path_name="skills/team",
+        ref="release",
+        requirements=[Requirement(name="api_token", kind="api_token")],
+        skill_id=ID,
     )
     path, body, method = gateway.calls[-1]
     assert path == f"/api/v2/agent/skills/{ID}/import-git" and method == "POST"
@@ -136,7 +137,7 @@ def test_native_sync_tools_keep_generic_mcp_client_and_do_not_gate_other_tools(
     assert tools["durumari_skill_sync_status"]() == {"status": "conflict"}
     assert tools["durumari_skill_sync"]("gemini") == {"status": "current"}
     assert seen == [(gateway, "mcp"), (gateway, "gemini")]
-    tools["durumari_skill_list"]()
+    tools["durumari_skill_read"](action="list")
     assert gateway.calls[-1][2] == "GET"
 
 
@@ -193,7 +194,7 @@ def test_recommendation_filter_reaches_the_same_authorized_skill_listing(tmp_pat
 
     gateway = Gateway(tmp_path)
     tools = toolset(gateway, native=True)
-    tools["durumari_skill_list"](recommended=True, limit=6)
+    tools["durumari_skill_read"](action="list", recommended=True, limit=6)
     query = parse_qs(urlsplit(gateway.calls[-1][0]).query)
     assert query["recommended"] == ["true"]
     assert query["limit"] == ["6"]

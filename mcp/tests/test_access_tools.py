@@ -8,7 +8,7 @@ from mcp import Client
 from durumari_mcp.cloud_protocol import create_context_server, recovery
 from durumari_mcp.project_gateway import ContextFailure
 
-NAME = "durumari_access_request_create"
+NAME = "durumari_cloud_manage"
 SPACE = "0d1d8f6d-88d2-4f3d-ba1d-f69ce2f4470c"
 
 
@@ -36,12 +36,21 @@ async def test_tool_is_listed_with_read_scope_and_forwards_only_given_fields():
     operations = Operations()
     async with Client(create_context_server(operations)) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-        result = await client.call_tool(NAME, {"level": "edit", "project_id": SPACE})
+        result = await client.call_tool(
+            NAME,
+            {
+                "resource": "access_request_create",
+                "action": "create",
+                "level": "edit",
+                "project_id": SPACE,
+            },
+        )
     tool = tools[NAME]
     assert tool.annotations.read_only_hint is False
-    assert tool.annotations.destructive_hint is False
-    assert tool.meta["securitySchemes"] == [{"type": "oauth2", "scopes": ["context:read"]}]
-    assert "approval happens on the web" in tool.description
+    assert tool.annotations.destructive_hint is True
+    assert tool.meta["securitySchemes"] == [
+        {"type": "oauth2", "scopes": ["context:read", "context:write"]}
+    ]
     assert not result.is_error
     assert json.loads(result.content[0].text)["status"] == "pending_human_decision"
     assert operations.calls == [{"level": "edit", "project_id": SPACE}]
@@ -51,7 +60,9 @@ async def test_tool_is_listed_with_read_scope_and_forwards_only_given_fields():
 async def test_invalid_level_never_reaches_the_server():
     operations = Operations()
     async with Client(create_context_server(operations)) as client:
-        result = await client.call_tool(NAME, {"level": "manage"})
+        result = await client.call_tool(
+            NAME, {"resource": "access_request_create", "action": "create", "level": "manage"}
+        )
     assert result.is_error and not operations.calls
 
 

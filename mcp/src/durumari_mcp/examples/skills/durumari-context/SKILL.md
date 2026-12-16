@@ -16,23 +16,23 @@ report Context as unavailable; do not substitute local files or claim no report 
 
 ## Account conversations and the current project
 
-- Prefer `durumari_account_context_search` for authorized cross-project discovery; follow both cursors and retain each hit's cloud/project. Read selected current sections before use.
+- Prefer `durumari_context_read` action=`account_search` for authorized cross-project discovery; follow both cursors and retain each hit's cloud/project. Read selected current sections before use.
 - `durumari_account_search` searches every kind the connection may read (Context, work logs, requests, files, secret names, boards, glossary) in one call, as the web's global search; kinds it may not use are listed in `omitted_types`. Continue a group with `after`; `spaces_truncated` means narrow with `cloud_id`.
-- Use `target_project_id` on Context CRUD/Policy calls for an explicit project, or a compatible `project_ref`; never both. Never ask the person to pick a space you can name: `durumari_project_catalog` without `conversation_ref` lists spaces read-only, and a `project_selection_required` refusal or `durumari_project_status` lists `accessible_spaces` to retry with. A connection that can read only one space reads it unnamed (`target_source: only_readable_space`); writes always name their space. For the person's open work or "today's tasks" across spaces, call `durumari_my_work`. Keep the original target and request_key for retries after navigation.
+- Use `target_project_id` on Context CRUD/Policy calls for an explicit project, or a compatible `project_ref`; never both. Never ask the person to pick a space you can name: `durumari_space` action=`catalog` without `conversation_ref` lists spaces read-only, and a `project_selection_required` refusal or `durumari_space` action=`status` lists `accessible_spaces` to retry with. A connection that can read only one space reads it unnamed (`target_source: only_readable_space`); writes always name their space. For the person's open work or "today's tasks" across spaces, call `durumari_my_work`. Keep the original target and request_key for retries after navigation.
 - Account Context needs no Git, folder approval or AGENTS.md. Folder tools keep their old scope; missing host tools are a limitation, not proof of forced invocation.
 - Conversation navigation below is optional for Context. Skill/secret/resource screens still require project_ref under their current contract.
 
 - When using optional account navigation, start each new chat with
-  `durumari_conversation_start` and omit request_key to get a fresh key and
+  `durumari_space` action=`conversation_start` and omit request_key to get a fresh key and
   conversation_ref. Reuse an explicit key only to recover that same start. Never reuse
   another chat's key or conversation_ref. Use durumari-connect for account setup.
-- Browse accessible projects with `durumari_project_catalog`, select an authorized
-  project ID or canonical link with `durumari_project_select`, or open
-  `durumari_project_browser` for human selection and creation. Recover its task with
-  `durumari_interaction_status`; each wait is at most 15 seconds.
+- Browse accessible projects with `durumari_space` action=`catalog`, select an authorized
+  project ID or canonical link with `durumari_space` action=`select`, or open
+  `durumari_open_ui` surface=`projects` for human selection and creation. Recover its task with
+  `durumari_space` action=`interaction_status`; each wait is at most 15 seconds.
 - Pass the selected immutable `project_ref` to every account Context, Skill, secret
   metadata and resource-screen call. Keep the conversation revision for a later select
-  or `durumari_project_disconnect`. A switch never rewrites folder YAML, project data
+  or `durumari_space` action=`disconnect`. A switch never rewrites folder YAML, project data
   or another chat's selection.
 - A ref is neither a permission nor an authenticated host conversation ID. Keep each
   chat's ref yourself; do not claim stronger host isolation.
@@ -57,23 +57,23 @@ report Context as unavailable; do not substitute local files or claim no report 
 
 | Need | Tool |
 |---|---|
-| Find documents | `durumari_context_search` |
-| Browse a catalog the user asked for | `durumari_context_list` |
-| Read an outline, a section, provenance or attachments | `durumari_context_read` |
-| Save a new document | `durumari_context_save` |
-| Change sections or fields | `durumari_context_revise` |
-| History, soft delete, restore | `durumari_context_version` |
-| Confirm a write whose reply was lost | `durumari_context_operation` |
+| Find documents | `durumari_context_read` action=`search` |
+| Browse a catalog the user asked for | `durumari_context_read` action=`list` |
+| Read an outline, a section, provenance or attachments | `durumari_context_read` (action=`read`, the default) |
+| Save a new document | `durumari_context_write` action=`save` |
+| Change sections or fields | `durumari_context_write` action=`revise` |
+| History; soft delete, restore | `durumari_context_read` action=`history`; `durumari_context_write` action=`delete` / `restore` |
+| Confirm a write whose reply was lost | `durumari_context_read` action=`operation` |
 | Project rules before external tools | `durumari_policy_index` |
-| Document types and their columns, before setting `type`/`properties` | `durumari_document_types` |
-| Bound project and pending writes | `durumari_project_status` |
+| Document types and their columns, before setting `type`/`properties` | `durumari_document_type` action=`list` |
+| Bound project and pending writes | `durumari_space` action=`status` |
 
 The `durumari-mcp context` CLI follows the same contract (JSON through `--input -` or a
 file, and a stable `--request-key` for every write).
 
 ## Item-level glossary and reported observations
 
-Use `durumari_glossary_read`/`durumari_glossary_submit` for terminology the user defines or corrects, when available. A save receipt warning `glossary_term_check` asks you to check the document you just wrote and may name expressions it seems to define: judge them, skip ordinary words, and `propose` terms the team actually uses with kind=create, visibility=project, a term with its definition, and evidence source_kind=document with that context_id/context_revision. Never adopt them yourself.
+Use `durumari_glossary` (read actions `terms`/`term`/`candidates`; submit actions `create`/`update`/`observe`/`propose`) for terminology the user defines or corrects, when available. A save receipt warning `glossary_term_check` asks you to check the document you just wrote and may name expressions it seems to define: judge them, skip ordinary words, and `propose` terms the team actually uses with kind=create, visibility=project, a term with its definition, and evidence source_kind=document with that context_id/context_revision. Never adopt them yourself.
 Search every expression language before creating. Old `kind=glossary` documents stay readable; never silently rewrite
 them. Conversion needs item proposals pinned to the original context_id/context_revision and user review.
 
@@ -98,7 +98,7 @@ projects. Unknown is not stored. No new local chat outbox is used; retain stable
    an issue key (`APP-240`), a feature name, a file name, a decision topic.
 2. Search synonyms separately. Shorten a query that returns nothing.
 3. For new reports or bugs, first search a short symptom term and call
-   `durumari_context_list(order="created_desc")` to discover recent reports, then
+   `durumari_context_read(action="list", order="created_desc")` to discover recent reports, then
    read the relevant current sections before searching Jira or session history.
    Otherwise use list only for an explicit catalog request.
    CLI fallback in the approved workspace: `durumari-mcp context list --order created_desc`,
@@ -191,7 +191,7 @@ Details, conflict handling and examples: [references/saving.md](references/savin
 
 ### Lost replies and conflicts
 
-- On a lost or unclear reply, call `durumari_context_operation` with the same request
+- On a lost or unclear reply, call `durumari_context_read` action=`operation` with the same request
   key, and for account calls the original project_ref. Never create a second key for
   an uncertain write or move it to a newly selected project. After a switch an old ref
   still recovers its receipt but cannot read or write anything new.
@@ -243,16 +243,16 @@ Details, conflict handling and examples: [references/saving.md](references/savin
 
 - Attachments: `view=attachments` lists names, types, sizes and sha256 only. When a
   saved Context rests on an image or file shared in the conversation, attach it with
-  `durumari_file_upload`. See [references/files.md](references/files.md).
+  `durumari_file_write` action=`upload`. See [references/files.md](references/files.md).
 - Decision requests: a "Durumari requests" notice arrives from the hook (session start,
   each message) or as the last line of any Durumari tool result ("내 차례 N건", most urgent
   title). When you see one, tell the user first, in your next reply and before other
   work, then read each request with `durumari_request_read` before acting.
   An Agent may create requests on an approval line (agreement and approval steps, cc),
   read, note and resubmit them. When the connected user explicitly instructs an exact
-  item's step choice, `durumari_request_decide` may record it with Agent-delegated
+  item's step choice, `durumari_request_write` action=`decide` may record it with Agent-delegated
   provenance, never as verified direct human input. When the user explicitly asks to close
-  a request they sent, `durumari_request_cancel` (reason required) may cancel it, recorded
+  a request they sent, `durumari_request_write` action=`cancel` (reason required) may cancel it, recorded
   the same way. Never decide or cancel autonomously or promote a note into approval. If
   those tools are unavailable, use the person's web decision card. See [references/review-requests.md](references/review-requests.md).
 
@@ -262,14 +262,14 @@ Open a person's screen with the current project_ref and a stable request_key:
 
 | Need | Tool |
 |---|---|
-| Context list, search or a whole document | `durumari_context_browser` |
+| Context list, search or a whole document | `durumari_open_ui` surface=`contexts` |
 | Preview and import selected accessible text or files | `durumari_context_import` |
-| Files | `durumari_files_browser` |
-| Review requests | `durumari_reviews_browser` |
-| Secret management by a person | `durumari_secret_browser` |
+| Files | `durumari_open_ui` surface=`files` |
+| Review requests | `durumari_open_ui` surface=`reviews` |
+| Secret management by a person | `durumari_open_ui` surface=`secrets` |
 
 Open the returned browser_url and keep task_ref. Recover verified IDs, counts,
-revisions and hashes with `durumari_resource_status`, waiting at most 15 seconds per
+revisions and hashes with `durumari_space` action=`resource_status`, waiting at most 15 seconds per
 call. Pending, canceled, expired or a merely opened page is not completion. File bytes
 and secret values never come back through this status, and the person's own rights
 and reauthentication still apply. Imports use only material the person provides and

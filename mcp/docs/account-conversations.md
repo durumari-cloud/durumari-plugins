@@ -74,19 +74,19 @@ stdio 서버를 직접 실행하는 하위 명령이다. 자동 필수 업데이
 
 ## 대화에서 고르기·생성·전환
 
-1. 새 대화는 `durumari_conversation_start`의 `request_key`를 생략해 독립 키와
+1. 새 대화는 `durumari_space` action=`conversation_start`의 `request_key`를 생략해 독립 키와
    `conversation_ref`를 받는다. 명시 키는 같은 시작 요청의 응답이 불명확할 때만
    재사용한다. 다른 대화의 키나 참조를 가져오지 않는다.
-2. “접근 가능한 프로젝트 보여 줘”에는 `durumari_project_catalog`를 사용한다.
-   화면이 편하면 `durumari_project_browser`의 `browser_url`을 열어 구름·프로젝트를
+2. “접근 가능한 프로젝트 보여 줘”에는 `durumari_space` action=`catalog`를 사용한다.
+   화면이 편하면 `durumari_open_ui` surface=`projects`의 `browser_url`을 열어 구름·프로젝트를
    선택한다. 새 구름·프로젝트는 화면에서 사람의 현재 권한으로 직접 생성한다.
-3. 프로젝트 ID나 정식 링크가 있으면 `durumari_project_select`에 둘 중 하나와
+3. 프로젝트 ID나 정식 링크가 있으면 `durumari_space` action=`select`에 둘 중 하나와
    현재 `expected_revision`, 새 작업의 `request_key`를 전달한다. 링크도 실제 소속과
    현재 접근 권한을 확인한 뒤에만 선택된다.
-4. 브라우저에서는 `task_ref`를 보관하고 `durumari_interaction_status`로 선택 결과를
+4. 브라우저에서는 `task_ref`를 보관하고 `durumari_space` action=`interaction_status`로 선택 결과를
    회수한다. 한 번의 대기는 최대 15초다. `pending`, 취소, 만료, 거부를 완료로 말하지 않는다.
 5. 선택 결과의 불변 `project_ref`를 Context·비밀값 메타데이터·자원 화면 호출마다
-   전달한다. 전환하거나 `durumari_project_disconnect`로 해제하면 이 대화의 revision만
+   전달한다. 전환하거나 `durumari_space` action=`disconnect`로 해제하면 이 대화의 revision만
    바뀐다. 프로젝트 데이터·폴더 설정·다른 대화의 선택은 삭제하지 않는다.
 
 지원 링크는 해당 배포의 HTTPS `/clouds/{cloud}/projects/{project}` 및 그 아래
@@ -108,19 +108,19 @@ Context의 검색·읽기·저장·수정·이력·삭제·복원은 노출된 �
 수정·버전 선택·삭제·비밀값 참조 연결)를 쓰고, 호출마다 이 대화의 `project_ref`를 전달한다.
 권한은 매 호출 현재 멤버십·구름 정책·연결 권한(READ·WRITE·SECURE)으로 다시 확인한다.
 숨긴 Skill과 없는 Skill은 같은 404이며 권한 밖 Skill 이름은 목록·영수증에 나오지 않는다.
-쓰기는 `request_key`가 필요하고, 응답이 유실되면 `durumari_skill_operation`에 원래
+쓰기는 `request_key`가 필요하고, 응답이 유실되면 `durumari_skill_manage` action=`operation`에 원래
 `project_ref`와 `request_key`로 영수증을 회수한다. 공유 권한·필수 지정은 바꾸지 않고
 재인증하는 웹 화면 링크만 돌려준다. 비밀값 참조 연결·조회는 SECURE의 `secrets:list`가
 필요하며 값은 다루지 않는다. 계정 Chat은 서버에서 Skill을 읽으며 로컬 설치를 하지 않는다.
 
 | 사용자 작업 | 여는 도구 | 결과 회수 |
 | --- | --- | --- |
-| Context 목록·검색·한 문서 전문 | `durumari_context_browser` | `durumari_resource_status` |
-| 선택한 자료를 현재 프로젝트로 가져오기 | `durumari_context_import` | `durumari_resource_status` |
-| 에이전트가 읽은 Notion 페이지를 검토 화면으로 넘기기 | `durumari_notion_import_prepare` | `durumari_resource_status` |
-| 파일 목록·업로드·교체·제거 | `durumari_files_browser` (`browse` 또는 `manage`) | `durumari_resource_status` |
-| 검토 요청 조회·응답·처리 | `durumari_reviews_browser` (`browse` 또는 `manage`) | `durumari_resource_status` |
-| 비밀값 관리 | `durumari_secret_browser` | 안전한 참조·상태만 `durumari_resource_status` |
+| Context 목록·검색·한 문서 전문 | `durumari_open_ui` surface=`contexts` | `durumari_space` action=`resource_status` |
+| 선택한 자료를 현재 프로젝트로 가져오기 | `durumari_context_import` | `durumari_space` action=`resource_status` |
+| 에이전트가 읽은 Notion 페이지를 검토 화면으로 넘기기 | `durumari_notion_import_prepare` | `durumari_space` action=`resource_status` |
+| 파일 목록·업로드·교체·제거 | `durumari_open_ui` surface=`files` (`browse` 또는 `manage`) | `durumari_space` action=`resource_status` |
+| 검토 요청 조회·응답·처리 | `durumari_open_ui` surface=`reviews` (`browse` 또는 `manage`) | `durumari_space` action=`resource_status` |
+| 비밀값 관리 | `durumari_open_ui` surface=`secrets` | 안전한 참조·상태만 `durumari_space` action=`resource_status` |
 
 각 화면은 원래 `project_ref`와 `request_key`로 열고 반환된 `browser_url`을 사용한다.
 화면이 호스트 안에서 열릴지는 호스트에 달려 있으며, 일반 브라우저로도 이어진다.
@@ -139,12 +139,12 @@ Context 쓰기는 `project_ref`와 원 요청 키에 묶인다. 같은 프로젝
 같은 키를 사용해도 영수증이 섞이지 않는다. native의 불확실한 Context 쓰기는
 연결·참조별 암호화 outbox에 남긴다.
 
-- 응답이 유실되면 `durumari_context_operation`에 **원래 `project_ref`와
+- 응답이 유실되면 `durumari_context_read` action=`operation`에 **원래 `project_ref`와
   `request_key`**를 전달한다.
 - 프로젝트를 바꾼 뒤에도 원래 영수증을 회수한다. 이전 참조로 새 읽기·쓰기는 거부된다.
   불명확한 요청을 새 프로젝트나 새 키로 옮기지 않는다.
-- 화면 작업은 원래 `task_ref`로 상태를 확인한다. `durumari_resource_status`와
-  `durumari_interaction_status`의 대기는 한 번에 최대 15초이며 무기한 기다리지 않는다.
+- 화면 작업은 원래 `task_ref`로 상태를 확인한다. `durumari_space` action=`resource_status`와
+  `durumari_space` action=`interaction_status`의 대기는 한 번에 최대 15초이며 무기한 기다리지 않는다.
 - `prepared`, `pending`, 전송 불명 상태는 성공이 아니다. 서버 영수증을 확인한 뒤
   완료를 보고한다. Context 저장은 `stored`를 확인한다.
 - 토큰 갱신 결과가 불명확하면 이미 소비됐을 수 있는 refresh token을 자동 재전송하지

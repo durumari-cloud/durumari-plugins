@@ -59,8 +59,8 @@ class TargetedOperations(RecordingView):
 @pytest.mark.parametrize(
     ("name", "arguments", "method"),
     [
-        ("durumari_context_search", {"query": "needle"}, "read"),
-        ("durumari_context_list", {}, "read"),
+        ("durumari_context_read", {"action": "search", "query": "needle"}, "read"),
+        ("durumari_context_read", {"action": "list"}, "read"),
         ("durumari_context_read", {"context_id": "context"}, "read"),
         (
             "durumari_context_read",
@@ -68,13 +68,19 @@ class TargetedOperations(RecordingView):
             "read",
         ),
         (
-            "durumari_context_save",
-            {"request_key": "save", "title": "Result", "body": "Selected project"},
+            "durumari_context_write",
+            {
+                "action": "save",
+                "request_key": "save",
+                "title": "Result",
+                "body": "Selected project",
+            },
             "mutate",
         ),
         (
-            "durumari_context_revise",
+            "durumari_context_write",
             {
+                "action": "revise",
                 "request_key": "revise",
                 "context_id": "context",
                 "base_revision": 1,
@@ -83,12 +89,12 @@ class TargetedOperations(RecordingView):
             "mutate",
         ),
         (
-            "durumari_context_version",
+            "durumari_context_read",
             {"action": "history", "context_id": "context"},
             "read",
         ),
         (
-            "durumari_context_version",
+            "durumari_context_write",
             {
                 "action": "delete",
                 "context_id": "context",
@@ -98,7 +104,7 @@ class TargetedOperations(RecordingView):
             "mutate",
         ),
         (
-            "durumari_context_version",
+            "durumari_context_write",
             {
                 "action": "restore",
                 "context_id": "context",
@@ -108,11 +114,10 @@ class TargetedOperations(RecordingView):
             },
             "mutate",
         ),
-        ("durumari_context_operation", {"request_key": "receipt"}, "operation"),
+        ("durumari_context_read", {"action": "operation", "request_key": "receipt"}, "operation"),
         ("durumari_policy_index", {}, "policies"),
-        ("durumari_project_status", {}, "status"),
-        ("durumari_context_related", {"context_id": "context"}, "read"),
-        ("durumari_document_types", {}, "document_types"),
+        ("durumari_space", {"action": "status"}, "status"),
+        ("durumari_context_read", {"action": "related", "context_id": "context"}, "read"),
     ],
 )
 async def test_every_context_branch_uses_only_the_explicit_target(name, arguments, method):
@@ -128,11 +133,10 @@ async def test_every_context_branch_uses_only_the_explicit_target(name, argument
 
 @pytest.mark.anyio
 async def test_document_types_asks_hosts_for_exactly_the_context_read_unit():
-    # registered like the Context reads, with the backend's unit
-    # (scopes.TOOL_SCOPES); the server refuses a token without it on every call.
+    # durumari_context_read asks for context:read; the server checks the unit on every call.
     async with Client(create_context_server(TargetedOperations())) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-    tool = tools["durumari_document_types"]
+    tool = tools["durumari_context_read"]
     assert tool.meta["securitySchemes"] == [{"type": "oauth2", "scopes": ["context:read"]}]
     assert tool.annotations.read_only_hint is True
 
@@ -140,14 +144,19 @@ async def test_document_types_asks_hosts_for_exactly_the_context_read_unit():
 @pytest.mark.anyio
 async def test_interleaved_targeted_writes_and_legacy_calls_do_not_change_default_target():
     operations = TargetedOperations()
-    payload = {"request_key": "same-key", "title": "Result", "body": "Reported result"}
+    payload = {
+        "action": "save",
+        "request_key": "same-key",
+        "title": "Result",
+        "body": "Reported result",
+    }
     async with Client(create_context_server(operations)) as client:
         for project in [PROJECT_A, PROJECT_B, PROJECT_A]:
             result = await client.call_tool(
-                "durumari_context_save", {**payload, "project_ref": project}
+                "durumari_context_write", {**payload, "project_ref": project}
             )
             assert not result.is_error
-        legacy = await client.call_tool("durumari_project_status", {})
+        legacy = await client.call_tool("durumari_space", {"action": "status"})
     assert json.loads(legacy.content[0].text)["project_id"] == "legacy"
     assert [call[0] for call in operations.calls] == [PROJECT_A, PROJECT_B, PROJECT_A, "legacy"]
     assert [call[2][-1] for call in operations.calls[:3]] == ["same-key"] * 3
@@ -158,7 +167,9 @@ async def test_interleaved_targeted_writes_and_legacy_calls_do_not_change_defaul
 async def test_legacy_adapter_rejects_supplied_reference_instead_of_silently_using_default():
     operations = RecordingView("legacy", [])
     async with Client(create_context_server(operations)) as client:
-        result = await client.call_tool("durumari_project_status", {"project_ref": PROJECT_A})
+        result = await client.call_tool(
+            "durumari_space", {"action": "status", "project_ref": PROJECT_A}
+        )
     assert result.is_error
     value = json.loads(result.content[0].text)
     assert value["status"] == 422
@@ -172,7 +183,9 @@ async def test_invalid_target_is_rejected_without_echo_or_adapter_call():
     operations = TargetedOperations()
     marker = "PRIVATE_INVALID_REFERENCE"
     async with Client(create_context_server(operations)) as client:
-        result = await client.call_tool("durumari_project_status", {"project_ref": marker})
+        result = await client.call_tool(
+            "durumari_space", {"action": "status", "project_ref": marker}
+        )
     assert result.is_error and marker not in result.model_dump_json()
     assert not operations.selected and not operations.calls
 
@@ -185,8 +198,10 @@ async def test_null_reference_keeps_legacy_default_and_stale_reference_never_fal
 
     operations = StaleOperations()
     async with Client(create_context_server(operations)) as client:
-        legacy = await client.call_tool("durumari_project_status", {"project_ref": None})
-        stale = await client.call_tool("durumari_project_status", {"project_ref": PROJECT_A})
+        legacy = await client.call_tool("durumari_space", {"action": "status", "project_ref": None})
+        stale = await client.call_tool(
+            "durumari_space", {"action": "status", "project_ref": PROJECT_A}
+        )
     assert not legacy.is_error
     assert json.loads(legacy.content[0].text)["project_id"] == "legacy"
     assert stale.is_error
@@ -202,8 +217,9 @@ async def test_recent_report_list_keeps_order_and_cursor_in_the_selected_project
     operations = TargetedOperations()
     async with Client(create_context_server(operations)) as client:
         result = await client.call_tool(
-            "durumari_context_list",
+            "durumari_context_read",
             {
+                "action": "list",
                 "project_ref": PROJECT_A,
                 "order": "created_desc",
                 "after": PROJECT_B,

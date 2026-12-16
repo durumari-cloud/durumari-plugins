@@ -200,12 +200,17 @@ async def test_actual_mcp_write_is_blocked_before_it_reaches_the_operation():
     gate.begin()
     server = create_context_server(operations, before_tool=lambda: gate.check(SCOPE))
     async with Client(server) as client:
-        payload = {"request_key": "owned-write", "title": "Result", "body": "Selected result"}
-        saved = await client.call_tool("durumari_context_save", payload)
+        payload = {
+            "action": "save",
+            "request_key": "owned-write",
+            "title": "Result",
+            "body": "Selected result",
+        }
+        saved = await client.call_tool("durumari_context_write", payload)
         assert not saved.is_error and len(operations.writes) == 1
         reader.error = OSError("private auth material")
         refused = await client.call_tool(
-            "durumari_context_save", {**payload, "request_key": "next"}
+            "durumari_context_write", {**payload, "request_key": "next"}
         )
         assert refused.is_error and len(operations.writes) == 1
         assert "private auth material" not in json.dumps(refused.model_dump(mode="json"))
@@ -343,9 +348,7 @@ def test_cli_attaches_the_gate_to_the_actual_server_boundary(monkeypatch, tmp_pa
 
     def create(_client, *, before_tool, carry_saved_document=False):
         callbacks.append(before_tool)
-        return SimpleNamespace(
-            run=lambda **_kwargs: before_tool(), list_tools=None, call_tool=None
-        )
+        return SimpleNamespace(run=lambda **_kwargs: before_tool(), list_tools=None, call_tool=None)
 
     monkeypatch.setattr(cli, "create_context_server", create)
     # `context-serve` hands the server to `serve_stdio`; run it directly here.

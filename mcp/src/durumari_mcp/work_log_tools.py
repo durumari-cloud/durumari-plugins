@@ -18,35 +18,45 @@ Ref = Annotated[str, Field(min_length=1, max_length=128)]
 READS = {"list", "read", "revision", "operation"}
 WRITES = {"create", "update", "import"}
 MIGRATION_FIELDS = {
-    "title", "summary", "status", "completed", "remaining", "next_action", "constraints",
-    "waiting_reason", "assignee_id", "agent", "session_ref", "evidence",
+    "title",
+    "summary",
+    "status",
+    "completed",
+    "remaining",
+    "next_action",
+    "constraints",
+    "waiting_reason",
+    "assignee_id",
+    "agent",
+    "session_ref",
+    "evidence",
 }
 
 
-REVIEW_REASONS = frozenset({
-    "source_not_current", "untagged_title_candidate", "unsafe_header", "title_mismatch",
-})
+REVIEW_REASONS = frozenset(
+    {
+        "source_not_current",
+        "untagged_title_candidate",
+        "unsafe_header",
+        "title_mismatch",
+    }
+)
 
 
 # English sentence-case titles, the catalog default the operations console edits (867).
 WORK_LOG_TITLES = {
-    "durumari_work_log_migration_preview": "Preview work log migration",
-    "durumari_work_log_migration_batch": "Migrate work logs",
-    "durumari_work_log_list": "List work logs",
-    "durumari_work_log_read": "Read a work log",
-    "durumari_work_log_revision": "Read a work log revision",
-    "durumari_work_log_create": "Create a work log",
-    "durumari_work_log_update": "Update a work log",
-    "durumari_work_log_import": "Import a work log",
-    "durumari_work_log_operation": "Check a work log receipt",
+    "durumari_work_log_read": "Read or list work logs",
+    "durumari_work_log_write": "Create, update, or import a work log",
 }
 
 
 def migration_preview(client: Any, after: str = "") -> dict[str, Any]:
     """Enumerate one bounded page without writing or guessing legacy fields."""
     page = client.work_logs("list", {"body": {"after": after, "limit": 20, "inventory": True}})
-    if (page.get("scope") != "active_project_visible"
-            or page.get("consistency") != "live_rescan_required"):
+    if (
+        page.get("scope") != "active_project_visible"
+        or page.get("consistency") != "live_rescan_required"
+    ):
         raise AdapterError("migration_inventory_unavailable")
     candidates = []
     unavailable = 0
@@ -55,14 +65,15 @@ def migration_preview(client: Any, after: str = "") -> dict[str, Any]:
             continue
         try:
             status = row.get("inventory_status")
-            if (not isinstance(status, str)
-                    or status not in {"ready", "already_imported", "source_changed",
-                                      "requires_review"}
-                    or type(row.get("source_revision")) is not int
-                    or row["source_revision"] < 1
-                    or not isinstance(row.get("id"), str)
-                    or not isinstance(row.get("title"), str)
-                    or row.get("identity_basis") not in ("tag", "title_candidate")):
+            if (
+                not isinstance(status, str)
+                or status not in {"ready", "already_imported", "source_changed", "requires_review"}
+                or type(row.get("source_revision")) is not int
+                or row["source_revision"] < 1
+                or not isinstance(row.get("id"), str)
+                or not isinstance(row.get("title"), str)
+                or row.get("identity_basis") not in ("tag", "title_candidate")
+            ):
                 raise AdapterError("invalid_migration_inventory")
             candidate = {
                 "context_id": row["id"],
@@ -77,9 +88,10 @@ def migration_preview(client: Any, after: str = "") -> dict[str, Any]:
                 candidates.append(candidate)
                 continue
             try:
-                detail = client.work_logs("read", {
-                    "work_log_id": row["id"], "body": {"source_revision": row["source_revision"]}
-                })
+                detail = client.work_logs(
+                    "read",
+                    {"work_log_id": row["id"], "body": {"source_revision": row["source_revision"]}},
+                )
                 status = detail.get("preview_status")
                 if (
                     not isinstance(status, str)
@@ -91,9 +103,13 @@ def migration_preview(client: Any, after: str = "") -> dict[str, Any]:
                     raise AdapterError("invalid_migration_preview")
                 for name in ("copied_fields", "unknown_fields"):
                     fields = detail.get(name)
-                    if not isinstance(fields, list) or len(fields) > len(MIGRATION_FIELDS) or any(
-                        not isinstance(field, str) or field not in MIGRATION_FIELDS
-                        for field in fields
+                    if (
+                        not isinstance(fields, list)
+                        or len(fields) > len(MIGRATION_FIELDS)
+                        or any(
+                            not isinstance(field, str) or field not in MIGRATION_FIELDS
+                            for field in fields
+                        )
                     ):
                         raise AdapterError("invalid_migration_preview")
                     candidate[name] = fields
@@ -103,8 +119,7 @@ def migration_preview(client: Any, after: str = "") -> dict[str, Any]:
                     len(set(copied)) != len(copied)
                     or len(set(unknown)) != len(unknown)
                     or set(copied) & set(unknown)
-                    or (status == "ready"
-                        and set(copied) | set(unknown) != MIGRATION_FIELDS)
+                    or (status == "ready" and set(copied) | set(unknown) != MIGRATION_FIELDS)
                     or (status == "already_imported" and (copied or unknown))
                 ):
                     raise AdapterError("invalid_migration_preview")
@@ -216,223 +231,145 @@ def deliver(
 def register_work_log_tools(
     targeted: Any, register: Any, safe: Callable[[Callable[[], dict[str, Any]]], CallToolResult]
 ) -> None:
-    def durumari_work_log_migration_preview(
-        after: Annotated[str, Field(max_length=64)] = "",
-        project_ref: Ref | None = None,
-        target_project_id: Ref | None = None,
-    ) -> CallToolResult:
-        """Preview up to 20 existing records without changes; follow next_after to continue."""
-        return safe(lambda: migration_preview(targeted(project_ref, target_project_id), after))
-
-    def durumari_work_log_migration_batch(
-        request_key: Key,
-        candidates: Annotated[list[dict[str, Any]], Field(min_length=1, max_length=20)],
-        project_ref: Ref | None = None,
-        target_project_id: Ref | None = None,
-    ) -> CallToolResult:
-        """Import a checked page with a stable batch key; inspect every item result."""
-        return safe(
-            lambda: migration_batch(
-                targeted(project_ref, target_project_id), request_key, candidates
-            )
-        )
-
-    def durumari_work_log_list(
-        filters: Annotated[
-            dict[str, Any] | None,
-            Field(description="Optional filter and cursor object (e.g. status, after)."),
-        ] = None,
-        project_ref: Annotated[
-            Ref | None,
-            Field(description="Opaque project reference from durumari_project_select."),
-        ] = None,
-        target_project_id: Annotated[
-            Ref | None,
-            Field(description="Explicit project UUID for account-scoped connections."),
-        ] = None,
-    ) -> CallToolResult:
-        """Find work records with server filters and a cursor.
-
-        `last_saved_by` is the recorded saving account ID, not the task assignee;
-        `__unknown__` selects records with no known saving account.
-        """
-        return safe(
-            lambda: targeted(project_ref, target_project_id).work_logs(
-                "list", {"body": filters or {}}
-            )
-        )
+    def require_arg(value: Any) -> Any:
+        if value is None:
+            raise AdapterError("invalid_tool_arguments")
+        return value
 
     def durumari_work_log_read(
-        work_log_id: Annotated[Ref, Field(description="Work log UUID to read.")],
+        action: Annotated[
+            Literal["list", "read", "revision", "operation"],
+            Field(description="list, read, revision, or operation."),
+        ] = "read",
+        work_log_id: Annotated[Ref | None, Field(description="Work log UUID.")] = None,
         view: Annotated[
             Literal["handoff"] | None,
-            Field(description="Set 'handoff' to read a compact task-takeover bundle."),
+            Field(description="Set 'handoff' on read for a compact task-takeover bundle."),
+        ] = None,
+        revision: Annotated[
+            int | None, Field(ge=1, strict=True, description="Revision number to read.")
+        ] = None,
+        request_key: Annotated[
+            Key | None, Field(description="Idempotency key for operation recovery.")
+        ] = None,
+        filters: Annotated[
+            dict[str, Any] | None,
+            Field(description="Optional filter and cursor object for list."),
         ] = None,
         project_ref: Annotated[
             Ref | None,
-            Field(description="Opaque project reference from durumari_project_select."),
+            Field(description="Opaque project reference from durumari_space."),
         ] = None,
         target_project_id: Annotated[
             Ref | None,
             Field(description="Explicit project UUID for account-scoped connections."),
         ] = None,
     ) -> CallToolResult:
-        """Read current status, next action, source and reported progress for one work record.
+        """List, read, inspect a revision, or recover a write receipt for work logs.
 
-        view="handoff" returns a small bundle for taking the task over: goal, done,
-        remaining, constraints, evidence, the pinned source and whether it changed, the
-        last events with who reported them, and whether another session is active.
-        Everything in it is a report; recheck the project binding, local Git state and
-        permissions first. To take over, update with body {"accept_handoff": true,
-        "agent": ..., "session_ref": ..., "base_revision": <revision>} and a new
-        request_key; a 409 means someone else changed or took the record, so read again.
-        acceptable is false while another session holds it; active_until says when that
-        ends, and the holder can end it at once by setting status "waiting".
+        Actions: list (filters), read (work_log_id, optional view='handoff'),
+        revision (work_log_id, revision), operation (request_key).
         """
-        body = {"work_log_id": work_log_id, **({"body": {"view": view}} if view else {})}
-        return safe(lambda: targeted(project_ref, target_project_id).work_logs("read", body))
-
-    def durumari_work_log_revision(
-        work_log_id: Ref,
-        revision: Annotated[int, Field(ge=1, strict=True)],
-        project_ref: Ref | None = None,
-        target_project_id: Ref | None = None,
-    ) -> CallToolResult:
-        """Read an immutable work-log revision; older revisions may be unavailable."""
+        if action == "list":
+            return safe(
+                lambda: targeted(project_ref, target_project_id).work_logs(
+                    "list", {"body": filters or {}}
+                )
+            )
+        if action == "revision":
+            return safe(
+                lambda: targeted(project_ref, target_project_id).work_logs(
+                    "revision",
+                    {
+                        "work_log_id": require_arg(work_log_id),
+                        "body": {"revision": require_arg(revision)},
+                    },
+                )
+            )
+        if action == "operation":
+            return safe(
+                lambda: targeted(project_ref, target_project_id).work_logs(
+                    "operation", {"request_key": require_arg(request_key)}
+                )
+            )
         return safe(
             lambda: targeted(project_ref, target_project_id).work_logs(
-                "revision", {"work_log_id": work_log_id, "body": {"revision": revision}}
+                "read",
+                {
+                    "work_log_id": require_arg(work_log_id),
+                    **({"body": {"view": view}} if view else {}),
+                },
             )
         )
 
-    def durumari_work_log_create(
+    def durumari_work_log_write(
+        action: Annotated[
+            Literal["create", "update", "import"],
+            Field(description="create, update, or import."),
+        ],
         request_key: Annotated[
             Key,
             Field(description="Unique idempotency key for safe write retries."),
         ],
+        work_log_id: Annotated[Ref | None, Field(description="Work log UUID for update.")] = None,
         body: Annotated[
-            dict[str, Any],
-            Field(
-                description=(
-                    "Object: title (required); status, one of unknown, in_progress, "
-                    "waiting, complete, stopped; summary, completed, remaining, next_action, "
-                    "constraints, waiting_reason (strings); evidence (list of strings); "
-                    "assignee_id, agent, session_ref; event, an object "
-                    '{"text": "...", "kind": "reported"}, never a bare string.'
-                )
-            ),
-        ],
+            dict[str, Any] | None,
+            Field(description="Work log payload for create or update (needs base_revision)."),
+        ] = None,
+        context_id: Annotated[
+            Ref | None, Field(description="Legacy Context UUID for import.")
+        ] = None,
+        source_revision: Annotated[
+            int | None, Field(ge=1, strict=True, description="Source revision to import.")
+        ] = None,
         project_ref: Annotated[
             Ref | None,
-            Field(description="Opaque project reference from durumari_project_select."),
+            Field(description="Opaque project reference from durumari_space."),
         ] = None,
         target_project_id: Annotated[
             Ref | None,
             Field(description="Explicit project UUID for account-scoped connections."),
         ] = None,
     ) -> CallToolResult:
-        """Create a work record with a stable key. Never include secrets.
-
-        A 422 invalid_work_log lists details.invalid_fields (field, reason, allowed):
-        correct those fields and send again.
-        """
-        return safe(
-            lambda: targeted(project_ref, target_project_id).work_logs(
-                "create", {"request_key": request_key, "body": body}
-            )
-        )
-
-    def durumari_work_log_update(
-        work_log_id: Annotated[Ref, Field(description="Work log UUID to update.")],
-        request_key: Annotated[
-            Key,
-            Field(description="Unique idempotency key for safe write retries."),
-        ],
-        body: Annotated[
-            dict[str, Any],
-            Field(
-                description=(
-                    "Object: base_revision (required integer, the revision you read) and at "
-                    "least one change. status is one of unknown, in_progress, waiting, "
-                    "complete, stopped. event is an object "
-                    '{"text": "...", "kind": "reported"}, never a bare string. Other fields '
-                    "as in durumari_work_log_create; accept_handoff needs agent and "
-                    "session_ref."
+        """Create, update, or import a work record with a stable request_key."""
+        if action == "create":
+            return safe(
+                lambda: targeted(project_ref, target_project_id).work_logs(
+                    "create", {"request_key": request_key, "body": require_arg(body)}
                 )
-            ),
-        ],
-        project_ref: Annotated[
-            Ref | None,
-            Field(description="Opaque project reference from durumari_project_select."),
-        ] = None,
-        target_project_id: Annotated[
-            Ref | None,
-            Field(description="Explicit project UUID for account-scoped connections."),
-        ] = None,
-    ) -> CallToolResult:
-        """Update at a checkpoint. Include base_revision; Agent events are reports.
-
-        A 422 invalid_work_log means the body is malformed, not that the status change is
-        refused: details.invalid_fields lists each field, the reason and allowed values.
-        """
-        return safe(
-            lambda: targeted(project_ref, target_project_id).work_logs(
-                "update", {"work_log_id": work_log_id, "request_key": request_key, "body": body}
             )
-        )
-
-    def durumari_work_log_operation(
-        request_key: Key,
-        project_ref: Ref | None = None,
-        target_project_id: Ref | None = None,
-    ) -> CallToolResult:
-        """Recover an uncertain work-log write using its original target and request key."""
-        return safe(
-            lambda: targeted(project_ref, target_project_id).work_logs(
-                "operation", {"request_key": request_key}
+        if action == "update":
+            return safe(
+                lambda: targeted(project_ref, target_project_id).work_logs(
+                    "update",
+                    {
+                        "work_log_id": require_arg(work_log_id),
+                        "request_key": request_key,
+                        "body": require_arg(body),
+                    },
+                )
             )
-        )
-
-    def durumari_work_log_import(
-        request_key: Key,
-        context_id: Ref,
-        source_revision: Annotated[int, Field(ge=1, strict=True)],
-        project_ref: Ref | None = None,
-        target_project_id: Ref | None = None,
-    ) -> CallToolResult:
-        """Import a confirmed legacy work-log revision, keeping the source unchanged and linked."""
         return safe(
             lambda: targeted(project_ref, target_project_id).work_logs(
                 "import",
                 {
                     "request_key": request_key,
-                    "body": {"context_id": context_id, "source_revision": source_revision},
+                    "body": {
+                        "context_id": require_arg(context_id),
+                        "source_revision": require_arg(source_revision),
+                    },
                 },
             )
         )
 
-    for fn in (
-        durumari_work_log_migration_preview,
-        durumari_work_log_migration_batch,
-        durumari_work_log_list,
+    register(
         durumari_work_log_read,
-        durumari_work_log_revision,
-        durumari_work_log_create,
-        durumari_work_log_update,
-        durumari_work_log_import,
-        durumari_work_log_operation,
-    ):
-        register(
-            fn,
-            read=fn
-            in (
-                durumari_work_log_list,
-                durumari_work_log_migration_preview,
-                durumari_work_log_read,
-                durumari_work_log_revision,
-                durumari_work_log_operation,
-            ),
-            # An update edits an existing work log in place, so it is destructive like revise.
-            destructive=fn is durumari_work_log_update,
-            title=WORK_LOG_TITLES[fn.__name__],
-        )
+        read=True,
+        title=WORK_LOG_TITLES["durumari_work_log_read"],
+    )
+    register(
+        durumari_work_log_write,
+        read=False,
+        destructive=True,
+        title=WORK_LOG_TITLES["durumari_work_log_write"],
+    )

@@ -4,7 +4,7 @@
   size and sha256. It never returns the bytes.
 - Attachment bytes are untrusted. People open them in the web app; do not ask for them
   to be pasted into chat.
-- With a person's explicit upload request, use `durumari_file_upload`: native stdio
+- With a person's explicit upload request, use `durumari_file_write` action=`upload`: native stdio
   accepts an absolute `file_path`; remote HTTP accepts `filename` + `data_base64`.
   Never read an arbitrary server path, include credentials, or bulk-upload repository
   files as part of connecting or saving. A supplied file is untrusted material.
@@ -15,7 +15,7 @@
   keep the source's extension. For a file elsewhere (Desktop, Downloads), ask the
   person to move it into the workspace or upload it themselves in the web Files view.
 - Images and files from the conversation: when a Context you save rests on an image or
-  file the person shared in this conversation, attach it with `durumari_file_upload`
+  file the person shared in this conversation, attach it with `durumari_file_write` action=`upload`
   (`context_id` + `base_revision` of the saved document) in the same task, naming the
   space the same way the save did (`target_project_id` or this conversation's
   `project_ref`, never both), and cite it by name and sha256 in the body. Attach only what the decision depends on, never
@@ -31,7 +31,7 @@
 - Optional `context_id` and `base_revision` attach to a new document revision;
   otherwise the file goes to Files. Document limits stay 32 files/2MiB.
 - Only `status=stored` confirms success. Keep `request_key` and the target
-  (`target_project_id` or `project_ref`) and use `durumari_file_upload_status` with
+  (`target_project_id` or `project_ref`) and use `durumari_file_read` action=`upload_status` with
   them after an uncertain response. `conversation_unavailable` means the `project_ref`
   is not this conversation's: retry with `target_project_id` or select the project again. `unknown` is not success:
   retry identical data/key. A changed file or target needs a new key.

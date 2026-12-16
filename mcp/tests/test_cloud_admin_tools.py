@@ -9,15 +9,8 @@ from durumari_mcp.cloud_admin_tools import register_cloud_admin_tools
 
 CLOUD = "11111111-1111-4111-8111-111111111111"
 TOOLS = {
-    "durumari_notifications",
-    "durumari_chat_channels",
-    "durumari_cloud_membership",
-    "durumari_cloud_settings",
-    "durumari_member_manage",
-    "durumari_access_requests",
-    "durumari_action_request_list",
-    "durumari_agent_connections",
-    "durumari_agent_runs",
+    "durumari_cloud_read",
+    "durumari_cloud_manage",
     "durumari_billing",
 }
 
@@ -44,25 +37,32 @@ def tools() -> tuple[dict[str, Any], dict[str, dict[str, Any]], list[tuple[str, 
 def test_each_feature_is_one_tool_and_only_given_arguments_are_sent():
     found, options, calls = tools()
     assert set(found) == TOOLS
-    assert options["durumari_action_request_list"]["read"] is True
-    # Removing a channel binding, revoking a Mattermost command or an invitation is
-    # destructive; both reach outside systems (Mattermost, invitation mail).
-    for name in ("durumari_chat_channels", "durumari_member_manage"):
-        assert options[name]["destructive"] is True
-        assert options[name]["open_world"] is True
+    assert options["durumari_cloud_read"]["read"] is True
+    assert options["durumari_cloud_manage"]["destructive"] is True
+    assert options["durumari_cloud_manage"]["open_world"] is True
     # propose asks the payment provider for a price and leads to a payment the person
     # confirms on the web: the hint names that outcome (#832).
     assert options["durumari_billing"]["destructive"] is True
     assert options["durumari_billing"]["open_world"] is True
-    found["durumari_member_manage"](
-        action="invite", cloud_id=CLOUD, request_key="k-1",
-        invitation={"email": "new@example.invalid"},
+    found["durumari_cloud_manage"](
+        resource="member_manage",
+        action="invite",
+        cloud_id=CLOUD,
+        request_key="k-1",
+        params={"invitation": {"email": "new@example.invalid"}},
     )
-    found["durumari_notifications"]()
-    found["durumari_action_request_list"]()
+    found["durumari_cloud_read"](resource="notifications")
+    found["durumari_cloud_read"](resource="action_requests")
     assert calls == [
-        ("durumari_member_manage", {"action": "invite", "cloud_id": CLOUD, "request_key": "k-1",
-                                    "invitation": {"email": "new@example.invalid"}}),
+        (
+            "durumari_member_manage",
+            {
+                "action": "invite",
+                "cloud_id": CLOUD,
+                "request_key": "k-1",
+                "invitation": {"email": "new@example.invalid"},
+            },
+        ),
         ("durumari_notifications", {"action": "list"}),
         ("durumari_action_request_list", {"action": "list"}),
     ]
@@ -86,7 +86,8 @@ async def test_an_account_client_with_cloud_admin_lists_the_tools():
         listed = {tool.name for tool in (await client.list_tools()).tools}
         assert TOOLS <= listed
         result = await client.call_tool(
-            "durumari_agent_runs", {"action": "list", "space_id": CLOUD}
+            "durumari_cloud_read",
+            {"resource": "agent_runs", "action": "list", "space_id": CLOUD},
         )
         assert not result.is_error
     assert sent == [("durumari_agent_runs", {"action": "list", "space_id": CLOUD})]

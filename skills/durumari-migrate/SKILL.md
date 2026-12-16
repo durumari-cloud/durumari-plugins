@@ -47,7 +47,7 @@ A local account connection has two tools for the first-session moment ("지난 2
    leaves the device), vault notes and the folder's CLAUDE.md, AGENTS.md, README and docs/.
 3. Tell the person the counts and a few titles from `summary`, then give `browser_url`.
    They pick and confirm there; nothing is saved before. Never paste the URL's `#` key
-   anywhere else. Afterwards report verified IDs from `durumari_resource_status`.
+   anywhere else. Afterwards report verified IDs from `durumari_space` action=`resource_status`.
 
 ## Pages from this agent's own Notion or Obsidian MCP
 
@@ -79,7 +79,7 @@ connection and a remote connector such as claude.ai or ChatGPT list the same too
    - `databases`: `{id, title}` for each database the rows belong to.
 4. Tell the person the counts from `summary` (pages, databases, left out), then give
    `browser_url`. They choose a document type per database, pick pages and confirm there.
-   Report verified IDs from `durumari_resource_status` afterwards. Never repeat the URL's
+   Report verified IDs from `durumari_space` action=`resource_status` afterwards. Never repeat the URL's
    `#import-key=` part anywhere else: it is the only key to the sealed pages.
 
 Where the pages are sealed: a local plugin seals them on this device. A remote connector

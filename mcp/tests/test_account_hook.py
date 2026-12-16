@@ -114,7 +114,7 @@ def test_a_failed_check_injects_no_value(tmp_path, folder, options, reason):
     text = account_hook.summary("claude", str(folder), account=account)
     assert reason in text and "could not be checked" in text
     assert PROJECT not in text and "@3" not in text and "ko." not in text
-    assert "durumari_project_status" in text
+    assert "durumari_space" in text
     # A credential that needs a refresh is not used at all: the hook never rotates it.
     assert bool(account.requests) is ("fail" in options)
 

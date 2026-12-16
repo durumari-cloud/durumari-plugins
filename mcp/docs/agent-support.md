@@ -32,7 +32,7 @@
 - 플러그인, runtime wheel, MCP 서버 식별자는 같은 패키지에서 항상 같은 값이어야 합니다. `plugins/build_release.py`가 manifest와 wheel의 버전이 다르면 빌드를 중단합니다. `tests/test_version_info.py`는 MCP 식별자까지 같은지 확인합니다.
 - 서버 릴리스와 Context API 버전은 플러그인 버전과 별개입니다. 호환성은 `context_api`로 판단합니다.
 - 개발 소스(`dev`)의 버전은 공개 다운로드보다 앞설 수 있습니다. 안내에는 공개 다운로드 버전을 씁니다.
-- 기존 폴더 경로의 `durumari-mcp context-status`와 MCP `durumari_project_status`는 연결 상태, 미전송 수, `runtime_version`, 연결된 `server`, 공개 `server_release`(`release_id`, `context_api`)를 보여 줍니다. 서버 릴리스를 조회하지 못하면 `unavailable`로 표시하고 연결 상태에는 영향을 주지 않습니다. 계정 상태는 계정 연결 메타데이터·runtime·server를, 선택한 `project_ref`의 상태는 해당 프로젝트와 미전송 수를 추가로 보여 줍니다. 토큰과 비밀값은 출력하지 않습니다.
+- 기존 폴더 경로의 `durumari-mcp context-status`와 MCP `durumari_space` action=`status`는 연결 상태, 미전송 수, `runtime_version`, 연결된 `server`, 공개 `server_release`(`release_id`, `context_api`)를 보여 줍니다. 서버 릴리스를 조회하지 못하면 `unavailable`로 표시하고 연결 상태에는 영향을 주지 않습니다. 계정 상태는 계정 연결 메타데이터·runtime·server를, 선택한 `project_ref`의 상태는 해당 프로젝트와 미전송 수를 추가로 보여 줍니다. 토큰과 비밀값은 출력하지 않습니다.
 
 ## 과거 공개·운영 확인 기록 (2026-10-10)
 
@@ -57,7 +57,7 @@
 | Agent | 설정 제공 | 배포(0.4.5 → 0.4.6) | 실측 | 수준 |
 | --- | --- | --- | --- | --- |
 | Codex | 예(`.codex/config.toml`, Hook) | 예, 전용 plugin manifest | 2026-10-09 0.4.1에서 서버 조회 성공(보고). 저장 영수증·회수는 이 버전에서 기록 없음 | 부분 실측 |
-| Claude Code | 예(`.mcp.json`, Hook) | 예, 전용 plugin manifest | 2026-10-10 macOS 27.2, Claude Code 2.1.261, runtime 0.4.1, 서버 `cc-40615038bf33-229494`에서 `durumari_context_search`와 `durumari_context_read` 성공. 저장·회수는 확인하지 않음 | 부분 실측(읽기) |
+| Claude Code | 예(`.mcp.json`, Hook) | 예, 전용 plugin manifest | 2026-10-10 macOS 27.2, Claude Code 2.1.261, runtime 0.4.1, 서버 `cc-40615038bf33-229494`에서 당시 도구 `durumari_context_search`와 `durumari_context_read` 성공(현 `durumari_context_read` action=`search`·`read`). 저장·회수는 확인하지 않음 | 부분 실측(읽기) |
 | Cursor | 예(`.cursor/mcp.json`) | 0.4.6부터 전용 plugin manifest(`.cursor-plugin`)와 `durumari-mcp update --client cursor` 로컬 설치. 0.4.4 이하 updater는 이 배포물을 받지 않고 기존 설치를 유지 | 없음 | 미검증 |
 | Gemini CLI | 예(`.gemini/settings.json`, `GEMINI.md`) | 0.4.6부터 Extension 포장(`gemini-extension.json`)과 `durumari-mcp update --client gemini`. 0.4.4 이하 updater는 이 배포물을 받지 않고 기존 설치를 유지 | 없음 | 미검증 |
 | OpenCode | 예(`opencode.json(c)` v1·v2 형식 판별, `.opencode/skills/durumari-context`, [opencode.md](opencode.md)) | 0.4.5 runtime에 포함(새 catalog 파일 없음). 공개 0.4.1은 v1 형식만 생성 | 없음. 자동 검사만 통과 | 미검증 |

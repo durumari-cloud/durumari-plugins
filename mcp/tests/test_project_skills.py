@@ -382,34 +382,15 @@ async def test_native_mcp_exposes_management_and_fixed_adapter_without_raw_crede
         tools = (await client.list_tools()).tools
         skills = [tool for tool in tools if tool.name.startswith("durumari_skill_")]
         assert {tool.name for tool in skills} == {
-            "durumari_skill_list",
             "durumari_skill_read",
-            "durumari_skill_get",
-            "durumari_skill_versions",
-            "durumari_skill_principals",
-            "durumari_skill_publish",
-            "durumari_skill_update",
-            "durumari_skill_select",
-            "durumari_skill_adopt",
-            "durumari_skill_share",
-            "durumari_skill_set_required",
-            "durumari_skill_delete",
-            "durumari_skill_secret_links",
-            "durumari_skill_link",
-            "durumari_skill_unlink",
+            "durumari_skill_manage",
             "durumari_skill_install",
-            "durumari_skill_import_git",
             "durumari_skill_import_git_checkout",
             "durumari_skill_sync_status",
             "durumari_skill_sync",
         }
         reads = {
-            "durumari_skill_list",
             "durumari_skill_read",
-            "durumari_skill_get",
-            "durumari_skill_versions",
-            "durumari_skill_principals",
-            "durumari_skill_secret_links",
             "durumari_skill_sync_status",
         }
         assert all(tool.annotations.read_only_hint == (tool.name in reads) for tool in skills)

@@ -14,7 +14,7 @@ Context 읽기·생성·수정·삭제·복원의 원래 도구 응답은 그대
 | 표면 | 구현 경로 | 이번 변경의 검증 경계 |
 | --- | --- | --- |
 | ChatGPT·Claude의 MCP Apps 지원 표면 | `ui://durumari/context-activity/v1.html`과 MCP Apps bridge | 실제 MCP SDK resource·도구 응답 및 iframe 브리지 시험. 각 제공사 계정의 실제 렌더는 배포·연결 갱신 후 별도 확인 |
-| MCP Extensions 지원 Codex·ChatGPT | `durumari_open_context_workspace`의 global/thread entrypoint | `{}` 인자와 메뉴 metadata를 실제 SDK로 검증. 설치된 호스트의 메뉴 노출은 갱신 후 별도 확인 |
+| MCP Extensions 지원 Codex·ChatGPT | `durumari_open_ui` surface=`workspace`의 global/thread entrypoint | `{}` 인자와 메뉴 metadata를 실제 SDK로 검증. 설치된 호스트의 메뉴 노출은 갱신 후 별도 확인 |
 | Codex CLI·IDE, UI 미지원/차단 환경 | 원래 TextContent + 결과 브라우저 도구 | 기존 파서 호환과 실제 HTTP MCP→브라우저 작업 왕복 검증 |
 
 지원은 호스트 이름으로 추정하지 않는다. UI를 렌더하지 않아도 원래 도구와 결과는
@@ -23,7 +23,7 @@ Context 읽기·생성·수정·삭제·복원의 원래 도구 응답은 그대
 
 ## 결과 브라우저
 
-`durumari_context_result_browser`는 원래 쓰기의 `project_ref`와 `stored_request_key`로
+`durumari_open_ui` surface=`context_result`는 원래 쓰기의 `project_ref`와 `stored_request_key`로
 먼저 영수증을 조회한다. 별도 `request_key`로 `context_activity/browse` 작업을 만들며
 기존 immutable target·요청자·연결·scope 검사와 10분 만료를 재사용한다.
 서버는 현재 요청자가 실제 저장한 문서·판본만 조회하고 원문이나 다른 사람 이력은 반환하지 않는다.
@@ -31,14 +31,14 @@ Context 읽기·생성·수정·삭제·복원의 원래 도구 응답은 그대
 
 브라우저는 로그인 후 같은 task로 복귀하고, 카드가 로드되면 빈 completion으로 화면
 표시를 회신한다. 저장을 다시 실행하거나 별도 확인 버튼을 요구하지 않는다.
-`durumari_resource_status`의 completed는 화면 표시 회신이며 원래 stored와 다르다.
+`durumari_space` action=`resource_status`의 completed는 화면 표시 회신이며 원래 stored와 다르다.
 만료·취소·권한 상실·알 수 없는 저장 결과를 성공으로 바꾸지 않는다. 탭 닫기는 취소가 아니다.
 
 ## 메뉴 화면과 배포
 
 정식 Agent 플러그인의 portable `plugin.json`과 Codex 전용 매니페스트는 같은
 `Interactive` UI 지원 선언을 가진다. 실제 사이드바/대화 탭 진입은 기존
-`durumari_open_context_workspace`의 global/thread metadata와 패키지에 포함된 UI resource가
+`durumari_open_ui` surface=`workspace`의 global/thread metadata와 패키지에 포함된 UI resource가
 담당한다. 기존 계정/폴더 연결의 인증과 권한을 그대로 사용하며, 로컬 검증용
 도구 prefix·프로필·터널·샘플 데이터는 정식 패키지에 넣지 않는다.
 
@@ -78,8 +78,8 @@ Global/thread entrypoint는 별도의 프로젝트 선택을 시작하며 다른
 
 ## 화면 안의 프로젝트·문서 탐색 (로컬 검증)
 
-메뉴 진입점은 독립적인 conversation을 시작하고 `durumari_project_catalog`로
-접근 가능한 프로젝트를 표시한다. 사용자 클릭은 기존 `durumari_project_select`를
+메뉴 진입점은 독립적인 conversation을 시작하고 `durumari_space` action=`catalog`로
+접근 가능한 프로젝트를 표시한다. 사용자 클릭은 기존 `durumari_space` action=`select`를
 호출하며, 반환된 immutable `project_ref`만 목록·검색·본문 요청에 전달한다.
 프로젝트를 전환하면 기존 목록·본문을 즉시 비우고 이전 요청의 늦은 응답을 무시한다.
 호스트나 폴더의 다른 대화 선택은 변경하지 않는다. 프로젝트 고정 연결은 해당

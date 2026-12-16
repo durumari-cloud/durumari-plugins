@@ -54,7 +54,7 @@ that host; never claim it works by copying another host's configuration.
 
 Keep the old connection until the new account's tools and permitted read work in the
 actual host. Do not remove entries manually or scan for unknown working folders.
-When `durumari_project_status` on the account connection reports `legacy_folder`, that
+When `durumari_space` action=`status` on the account connection reports `legacy_folder`, that
 folder still serves duplicate folder tools; offer its `next_action` plan. Planning and
 applying stop with `account_migration_pending_writes` while the folder has unconfirmed
 Context writes: let the folder connection deliver or recover them first.

@@ -751,6 +751,9 @@ def _command_text(tool_input: Mapping[str, Any]) -> str | None:
     return command if isinstance(command, str) else None
 
 
+UPLOAD_TOOL = re.compile(r"(?:mcp__.+__)?durumari_file_(?:upload|write)")
+
+
 def inspect(payload: Mapping[str, Any], config: GuardConfig) -> Finding | None:
     tool, tool_input = payload.get("tool_name"), payload.get("tool_input")
     if not isinstance(tool, str) or not isinstance(tool_input, Mapping):
@@ -764,8 +767,9 @@ def inspect(payload: Mapping[str, Any], config: GuardConfig) -> Finding | None:
     path = tool_input.get("file_path", tool_input.get("notebook_path", tool_input.get("path")))
     if not isinstance(path, str):
         return None
-    if tool == "durumari_file_upload" or tool.endswith("__durumari_file_upload"):
-        # The local MCP upload reads file_path and stores it in the space (#581). The
+    if UPLOAD_TOOL.fullmatch(tool):
+        # The local MCP upload reads file_path and stores it in the space (#581): since
+        # Wave 2D durumari_file_write action=upload, before it durumari_file_upload. The
         # runtime refuses these paths too; the guard only says so before the call.
         if sensitive_path(path, config.allow_files):
             return Finding("sensitive-file", PurePath(path).name)

@@ -15,17 +15,11 @@ from durumari_mcp.feature_tools import (
 )
 
 CORE = (
-    "durumari_context_search",
-    "durumari_context_list",
     "durumari_context_read",
-    "durumari_context_save",
-    "durumari_context_revise",
-    "durumari_context_version",
-    "durumari_context_operation",
+    "durumari_context_write",
     "durumari_context_explore",
-    "durumari_context_related",
     "durumari_policy_index",
-    "durumari_project_status",
+    "durumari_space",
 )
 # Core too, but listed only by clients that serve it (SyntheticOperations does not).
 OPTIONAL_CORE = ("durumari_document_types",)
@@ -84,7 +78,7 @@ async def test_a_hidden_feature_leaves_the_tool_list_and_a_call_gets_a_stable_co
     server = create_context_server(SyntheticOperations())
     async with Client(server) as client:
         before = {tool.name for tool in (await client.list_tools()).tools}
-    assert any(name.startswith("durumari_glossary_") for name in before)
+    assert "durumari_glossary" in before
     assert set(CORE) <= before
 
     state = {"hidden": ["glossary.enabled"]}
@@ -92,10 +86,10 @@ async def test_a_hidden_feature_leaves_the_tool_list_and_a_call_gets_a_stable_co
     hide_unavailable(server, HiddenFeatures(lambda: {"features": state}, ttl=0, wait=5))
     async with Client(server) as client:
         listed = {tool.name for tool in (await client.list_tools()).tools}
-        assert not any(name.startswith("durumari_glossary_") for name in listed)
+        assert "durumari_glossary" not in listed
         assert set(CORE) <= listed
         assert listed == {name for name in before if feature_for_tool(name) != "glossary.enabled"}
-        refused = await client.call_tool("durumari_glossary_read", {})
+        refused = await client.call_tool("durumari_glossary", {})
         assert refused.is_error
         assert "feature_unavailable" in refused.content[0].text
         # The operator turns it back on: no restart, the next list shows it again.
@@ -112,4 +106,4 @@ async def test_a_failing_lookup_hides_nothing():
     hide_unavailable(server, HiddenFeatures(broken, ttl=0, wait=5))
     async with Client(server) as client:
         listed = {tool.name for tool in (await client.list_tools()).tools}
-    assert any(name.startswith("durumari_glossary_") for name in listed)
+    assert "durumari_glossary" in listed

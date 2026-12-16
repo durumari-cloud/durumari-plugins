@@ -586,7 +586,7 @@ async def test_secret_tools_are_hidden_and_refused_per_request():
     server = create_context_server(operations, secret_tools=lambda: allowed["value"])
     async with Client(server) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
-        assert "durumari_context_search" in names and not any("secret" in n for n in names)
+        assert "durumari_context_read" in names and not any("secret" in n for n in names)
         refused = await client.call_tool("durumari_secret_list", {})
         assert json.loads(refused.content[0].text) == {"error": {"code": "tool_unavailable"}}
         assert operations.calls == []

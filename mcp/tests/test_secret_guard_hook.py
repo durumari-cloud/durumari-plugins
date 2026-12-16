@@ -177,12 +177,14 @@ def test_local_file_upload_of_a_sensitive_path_is_denied():
     def decide(tool, path):
         return guard.decide(claude(tool, {"request_key": "k", "file_path": path}), {})
 
-    for tool in ("mcp__durumari_project__durumari_file_upload", "durumari_file_upload"):
+    for tool in ("mcp__durumari_project__durumari_file_upload", "durumari_file_upload",
+                 "mcp__durumari_project__durumari_file_write", "durumari_file_write"):
         for path in ("/home/me/.netrc", "/home/me/.docker/config.json", "/repo/.env",
                      "/home/me/.ssh/id_ed25519", "/home/me/.kube/config"):
             assert decide(tool, path)["hookSpecificOutput"]["permissionDecision"] == "deny"
         assert decide(tool, "/repo/docs/diagram.png") == {}
     assert decide("mcp__other__upload", "/home/me/.netrc") == {}
+    assert decide("mcp__durumari_project__durumari_file_writer", "/repo/.env") == {}
 
 
 def test_codex_patch_to_the_guard_setting_is_denied():
@@ -311,7 +313,8 @@ def test_claude_and_codex_register_the_same_guard_and_other_hosts_none():
     (group,) = hooks["PreToolUse"]
     matcher = re.compile(group["matcher"])
     for tool in ("Bash", "Read", "Grep", "Edit", "Write", "apply_patch",
-                 "mcp__durumari_project__durumari_file_upload"):
+                 "mcp__durumari_project__durumari_file_upload",
+                 "mcp__durumari_project__durumari_file_write"):
         assert matcher.search(tool), tool
     assert not matcher.search("BashOutput") and not matcher.search("WebFetch")
     (hook,) = group["hooks"]

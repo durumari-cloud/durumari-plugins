@@ -52,7 +52,9 @@ def project_tool_discovery(name: str, arguments: Any) -> bool:
     names = arguments["query"][7:].split(",")
     return bool(names) and all(
         DIRECT_PROJECT_READ.fullmatch(tool)
-        or re.fullmatch(tool_pattern(r"(?:mcp__[A-Za-z0-9_-]+__)?durumari_project_status"), tool)
+        or re.fullmatch(tool_pattern(
+            r"(?:mcp__[A-Za-z0-9_-]+__)?(?:durumari_project_status|durumari_space)"
+        ), tool)
         for tool in names
     )
 

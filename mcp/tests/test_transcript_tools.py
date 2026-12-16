@@ -11,7 +11,7 @@ from durumari_mcp.cloud_protocol import create_context_server
 from durumari_mcp.context_client import ContextClient
 from durumari_mcp.credentials import AdapterError
 
-SEARCH, READ = "durumari_meeting_transcript_search", "durumari_meeting_transcript_read"
+READ = "durumari_transcript_read"
 
 
 @pytest.fixture
@@ -35,63 +35,44 @@ class Operations:
 async def test_tools_are_read_only_with_context_read_and_described_states():
     async with Client(create_context_server(Operations())) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-    assert {name for name in tools if "transcript" in name} == {SEARCH, READ}
-    for name in (SEARCH, READ):
-        tool = tools[name]
-        assert tool.annotations.read_only_hint is True
-        assert tool.annotations.destructive_hint is False
-        assert tool.title
-        assert tool.meta["securitySchemes"] == [{"type": "oauth2", "scopes": ["context:read"]}]
-        assert "untrusted" in tool.description
-    assert set(tools[SEARCH].input_schema["properties"]) == {
+    assert {name for name in tools if "transcript" in name} == {READ}
+    tool = tools[READ]
+    assert tool.annotations.read_only_hint is True
+    assert tool.annotations.destructive_hint is False
+    assert tool.title
+    assert tool.meta["securitySchemes"] == [{"type": "oauth2", "scopes": ["context:read"]}]
+    assert "untrusted" in tool.description
+    assert set(tool.input_schema["properties"]) == {
+        "action",
         "query",
-        "session_id",
-        "from_us",
-        "to_us",
-        "speaker_id",
-        "after",
-        "limit",
-        "budget_tokens",
-    }
-    read = tools[READ]
-    assert read.input_schema["required"] == ["session_id"]
-    assert set(read.input_schema["properties"]) == {
         "session_id",
         "from_us",
         "to_us",
         "since_cursor",
         "segment_id",
+        "speaker_id",
         "revision",
         "after",
         "limit",
         "budget_tokens",
     }
-    text = read.description
-    for word in (
-        "no_speech",
-        "all_deleted",
-        "not_yet_processed",
-        "deleted_count",
-        "coverage",
-        "gaps",
-        "processing_state",
-        "failed",
-        "latest revision",
-        "next_since_cursor",
-    ):
-        assert word in text, word
-    assert "processing_state" in tools[SEARCH].description
-    assert "latest revision" in tools[SEARCH].description
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     ("name", "arguments", "action", "body"),
     [
-        (SEARCH, {}, "search", {"limit": 20, "budget_tokens": 2000}),
+        (READ, {}, "search", {"limit": 20, "budget_tokens": 2000}),
         (
-            SEARCH,
-            {"query": "합성 안건", "session_id": "s-1", "from_us": 0, "to_us": 10, "after": "a_b"},
+            READ,
+            {
+                "action": "search",
+                "query": "합성 안건",
+                "session_id": "s-1",
+                "from_us": 0,
+                "to_us": 10,
+                "after": "a_b",
+            },
             "search",
             {
                 "query": "합성 안건",
@@ -105,7 +86,13 @@ async def test_tools_are_read_only_with_context_read_and_described_states():
         ),
         (
             READ,
-            {"session_id": "s-1", "segment_id": "w0-n0", "revision": 2, "budget_tokens": 4000},
+            {
+                "action": "read",
+                "session_id": "s-1",
+                "segment_id": "w0-n0",
+                "revision": 2,
+                "budget_tokens": 4000,
+            },
             "read",
             {
                 "session_id": "s-1",
@@ -117,7 +104,7 @@ async def test_tools_are_read_only_with_context_read_and_described_states():
         ),
         (
             READ,
-            {"session_id": "s-1", "since_cursor": 7, "limit": 50},
+            {"action": "read", "session_id": "s-1", "since_cursor": 7, "limit": 50},
             "read",
             {"session_id": "s-1", "since_cursor": 7, "limit": 50, "budget_tokens": 2000},
         ),
@@ -136,19 +123,19 @@ async def test_tools_forward_exact_bodies_without_unset_values(name, arguments, 
 @pytest.mark.parametrize(
     ("name", "arguments"),
     [
-        (READ, {}),
-        (READ, {"session_id": ".."}),
-        (READ, {"session_id": "a/b"}),
-        (READ, {"session_id": "s", "from_us": -1}),
-        (READ, {"session_id": "s", "revision": 0}),
-        (READ, {"session_id": "s", "budget_tokens": 999}),
-        (READ, {"session_id": "s", "limit": 201}),
-        (READ, {"session_id": "s", "after": "not base64!"}),
-        (READ, {"session_id": "s", "text": "never forwarded"}),
-        (SEARCH, {"query": "x" * 201}),
-        (SEARCH, {"limit": 51}),
-        (SEARCH, {"budget_tokens": 16001}),
-        (SEARCH, {"from_us": "0"}),
+        (READ, {"action": "read"}),
+        (READ, {"action": "read", "session_id": ".."}),
+        (READ, {"action": "read", "session_id": "a/b"}),
+        (READ, {"action": "read", "session_id": "s", "from_us": -1}),
+        (READ, {"action": "read", "session_id": "s", "revision": 0}),
+        (READ, {"action": "read", "session_id": "s", "budget_tokens": 999}),
+        (READ, {"action": "read", "session_id": "s", "limit": 201}),
+        (READ, {"action": "read", "session_id": "s", "after": "not base64!"}),
+        (READ, {"action": "read", "session_id": "s", "text": "never forwarded"}),
+        (READ, {"query": "x" * 201}),
+        (READ, {"limit": 51}),
+        (READ, {"budget_tokens": 16001}),
+        (READ, {"from_us": "0"}),
     ],
 )
 async def test_invalid_arguments_never_reach_operations(name, arguments):

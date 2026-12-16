@@ -1,6 +1,6 @@
 {
   "name": "durumari",
-  "version": "0.4.161",
+  "version": "0.4.173",
   "description": "Cloud Context for authorized projects over standard MCP and CLI.",
   "author": {
     "name": "Durumari"
@@ -24,7 +24,7 @@
     "hooks": {
       "PreToolUse": [
         {
-          "matcher": "^(Bash|shell|local_shell|exec_command|unified_exec|apply_patch|Read|Grep|Write|Edit|MultiEdit|NotebookEdit|mcp__.+__durumari_file_upload)$",
+          "matcher": "^(Bash|shell|local_shell|exec_command|unified_exec|apply_patch|Read|Grep|Write|Edit|MultiEdit|NotebookEdit|mcp__.+__durumari_file_(?:upload|write))$",
           "hooks": [
             {
               "type": "command",

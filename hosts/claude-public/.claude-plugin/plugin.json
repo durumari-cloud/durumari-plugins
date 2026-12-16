@@ -1,7 +1,9 @@
 {
   "name": "durumari",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Find, read and save your team's shared Durumari project Context from Claude.",
   "author": {"name": "Durumari", "url": "https://durumari.cloud/en"},
-  "homepage": "https://durumari.cloud/en"
+  "homepage": "https://durumari.cloud/en",
+  "repository": "https://github.com/durumari-cloud/durumari-plugins",
+  "privacyPolicyUrl": "https://durumari.cloud/en/privacy"
 }

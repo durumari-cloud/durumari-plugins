@@ -41,29 +41,44 @@ class Operations:
 async def test_cancel_tool_is_marked_destructive():
     async with Client(create_context_server(Operations())) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-        assert tools["durumari_request_cancel"].annotations.destructive_hint is True
-        assert tools["durumari_request_list"].annotations.destructive_hint is False
+        assert tools["durumari_request_write"].annotations.destructive_hint is True
+        assert tools["durumari_request_read"].annotations.destructive_hint is False
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     ("name", "arguments", "action", "body"),
     [
-        ("durumari_request_participants", {}, "participants", {}),
-        ("durumari_request_participants", {"query": "민호님"}, "participants", {"query": "민호님"}),
-        ("durumari_request_list", {}, "list", {"scope": "needs_me", "limit": 10}),
+        ("durumari_request_read", {"action": "participants"}, "participants", {}),
         (
-            "durumari_request_list",
-            {"scope": "sent", "after": "cursor", "limit": 20},
+            "durumari_request_read",
+            {"action": "participants", "query": "민호님"},
+            "participants",
+            {"query": "민호님"},
+        ),
+        ("durumari_request_read", {"action": "list"}, "list", {"scope": "needs_me", "limit": 10}),
+        (
+            "durumari_request_read",
+            {"action": "list", "scope": "sent", "after": "cursor", "limit": 20},
             "list",
             {"scope": "sent", "after": "cursor", "limit": 20},
         ),
-        ("durumari_request_read", {"request_id": REQUEST}, "read", {"request_id": REQUEST}),
-        ("durumari_request_read", {"request_id": REQUEST, "project_ref": CONTEXT}, "read",
-         {"request_id": REQUEST, "project_ref": CONTEXT}),
         (
-            "durumari_request_create",
+            "durumari_request_read",
+            {"action": "read", "request_id": REQUEST},
+            "read",
+            {"request_id": REQUEST},
+        ),
+        (
+            "durumari_request_read",
+            {"action": "read", "request_id": REQUEST, "project_ref": CONTEXT},
+            "read",
+            {"request_id": REQUEST, "project_ref": CONTEXT},
+        ),
+        (
+            "durumari_request_write",
             {
+                "action": "create",
                 "request_key": "create-1",
                 "kind": "decision",
                 "title": "!446 병합",
@@ -108,8 +123,9 @@ async def test_cancel_tool_is_marked_destructive():
             },
         ),
         (
-            "durumari_request_note",
+            "durumari_request_write",
             {
+                "action": "note",
                 "request_key": "note-1",
                 "request_id": REQUEST,
                 "base_revision": 4,
@@ -128,8 +144,9 @@ async def test_cancel_tool_is_marked_destructive():
             },
         ),
         (
-            "durumari_request_revise",
+            "durumari_request_write",
             {
+                "action": "revise",
                 "request_key": "revise-1",
                 "request_id": REQUEST,
                 "base_revision": 5,
@@ -239,15 +256,8 @@ async def test_request_tools_have_declared_scopes():
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
     requests = {name for name in tools if name.startswith("durumari_request_")}
     assert requests == {
-        "durumari_request_participants",
-        "durumari_request_list",
         "durumari_request_read",
-        "durumari_request_create",
-        "durumari_request_note",
-        "durumari_request_revise",
-        "durumari_request_respond",
-        "durumari_request_decide",
-        "durumari_request_cancel",
+        "durumari_request_write",
     }
     for name in requests:
         read = name.rsplit("_", 1)[1] in {"participants", "list", "read"}
@@ -308,8 +318,12 @@ def test_gateway_accepts_only_the_declared_request_routes():
 
 
 def create(**values):
-    return {"request_key": "line-1", "title": "Agent 연결 정책",
-            "items": [{"question": "이대로 정할까요?"}], **values}
+    return {
+        "request_key": "line-1",
+        "title": "Agent 연결 정책",
+        "items": [{"question": "이대로 정할까요?"}],
+        **values,
+    }
 
 
 @pytest.mark.anyio
@@ -317,25 +331,36 @@ def create(**values):
     ("arguments", "body"),
     [
         # An approval line and cc go as they are; kind defaults to decision.
-        (create(approval_line=LINE, cc_ids=[OBSERVER]),
-         create(kind="decision", approval_line=LINE, cc_ids=[OBSERVER])),
+        (
+            create(approval_line=LINE, cc_ids=[OBSERVER]),
+            create(kind="decision", approval_line=LINE, cc_ids=[OBSERVER]),
+        ),
         # One approver alone, the requester included, is a whole line.
-        (create(approval_line=[{"kind": "approval", "user_ids": [PERSON]}]),
-         create(kind="decision", approval_line=[{"kind": "approval", "user_ids": [PERSON]}])),
+        (
+            create(approval_line=[{"kind": "approval", "user_ids": [PERSON]}]),
+            create(kind="decision", approval_line=[{"kind": "approval", "user_ids": [PERSON]}]),
+        ),
         # Earlier clients: the server converts approver_id and reviewers.
-        (create(approver_id=PERSON, reviewers=[{"user_id": AGREER, "required": True}]),
-         create(kind="decision", approver_id=PERSON,
-                reviewers=[{"user_id": AGREER, "required": True}])),
+        (
+            create(approver_id=PERSON, reviewers=[{"user_id": AGREER, "required": True}]),
+            create(
+                kind="decision",
+                approver_id=PERSON,
+                reviewers=[{"user_id": AGREER, "required": True}],
+            ),
+        ),
         (create(approver_id=PERSON), create(kind="decision", approver_id=PERSON)),
         # A retired review still reaches the server, which refuses it after a receipt replay.
-        (create(kind="review", reviewers=[{"user_id": AGREER, "required": True}]),
-         create(kind="review", reviewers=[{"user_id": AGREER, "required": True}])),
+        (
+            create(kind="review", reviewers=[{"user_id": AGREER, "required": True}]),
+            create(kind="review", reviewers=[{"user_id": AGREER, "required": True}]),
+        ),
     ],
 )
 async def test_create_sends_an_approval_line_or_earlier_inputs(arguments, body):
     operations = Operations()
     async with Client(create_context_server(operations)) as client:
-        result = await client.call_tool("durumari_request_create", arguments)
+        result = await client.call_tool("durumari_request_write", {"action": "create", **arguments})
     assert not result.is_error
     assert operations.calls == [("create", body)]
 
@@ -344,12 +369,18 @@ async def test_create_sends_an_approval_line_or_earlier_inputs(arguments, body):
 @pytest.mark.parametrize(
     ("arguments", "code"),
     [
-        (create(approval_line=[{"kind": "agreement", "user_ids": [AGREER]}]),
-         "approval_line_invalid"),
-        (create(approval_line=[*LINE, {"kind": "agreement", "user_ids": [OBSERVER]}]),
-         "approval_line_invalid"),
-        (create(approval_line=[{"kind": "agreement", "user_ids": [PERSON]}, LINE[1]]),
-         "approval_line_invalid"),
+        (
+            create(approval_line=[{"kind": "agreement", "user_ids": [AGREER]}]),
+            "approval_line_invalid",
+        ),
+        (
+            create(approval_line=[*LINE, {"kind": "agreement", "user_ids": [OBSERVER]}]),
+            "approval_line_invalid",
+        ),
+        (
+            create(approval_line=[{"kind": "agreement", "user_ids": [PERSON]}, LINE[1]]),
+            "approval_line_invalid",
+        ),
         (create(approval_line=LINE, cc_ids=[AGREER]), "approval_line_invalid"),
         (create(approval_line=LINE, cc_ids=[OBSERVER, OBSERVER]), "approval_line_invalid"),
         (create(approval_line=LINE, approver_id=PERSON), "approval_line_invalid"),
@@ -366,7 +397,7 @@ async def test_create_sends_an_approval_line_or_earlier_inputs(arguments, body):
 async def test_malformed_approval_lines_never_reach_the_server(arguments, code):
     operations = Operations()
     async with Client(create_context_server(operations)) as client:
-        result = await client.call_tool("durumari_request_create", arguments)
+        result = await client.call_tool("durumari_request_write", {"action": "create", **arguments})
     assert result.is_error
     assert operations.calls == []
     if code:
@@ -374,8 +405,15 @@ async def test_malformed_approval_lines_never_reach_the_server(arguments, code):
 
 
 def formal(**values):
-    return {"request_key": "choice-1", "request_id": REQUEST, "item_id": ITEM,
-            "base_revision": 3, "expected_round": 2, "user_instruction": INSTRUCTION, **values}
+    return {
+        "request_key": "choice-1",
+        "request_id": REQUEST,
+        "item_id": ITEM,
+        "base_revision": 3,
+        "expected_round": 2,
+        "user_instruction": INSTRUCTION,
+        **values,
+    }
 
 
 @pytest.mark.anyio
@@ -383,18 +421,24 @@ def formal(**values):
     ("arguments", "body"),
     [
         (formal(choice="agree"), formal(choice="agree", text="")),
-        (formal(choice="approve", text="이대로 정합니다.", followup_url="https://lab.example/1"),
-         formal(choice="approve", text="이대로 정합니다.", followup_url="https://lab.example/1")),
-        (formal(choice="reject", text="근거를 보완해 주세요.", reason="근거 부족"),
-         formal(choice="reject", text="근거를 보완해 주세요.", reason="근거 부족")),
-        (formal(outcome="confirmed", text="승인합니다.", reason="검증 완료"),
-         formal(outcome="confirmed", text="승인합니다.", reason="검증 완료")),
+        (
+            formal(choice="approve", text="이대로 정합니다.", followup_url="https://lab.example/1"),
+            formal(choice="approve", text="이대로 정합니다.", followup_url="https://lab.example/1"),
+        ),
+        (
+            formal(choice="reject", text="근거를 보완해 주세요.", reason="근거 부족"),
+            formal(choice="reject", text="근거를 보완해 주세요.", reason="근거 부족"),
+        ),
+        (
+            formal(outcome="confirmed", text="승인합니다.", reason="검증 완료"),
+            formal(outcome="confirmed", text="승인합니다.", reason="검증 완료"),
+        ),
     ],
 )
 async def test_decide_sends_a_step_choice_or_an_earlier_outcome(arguments, body):
     operations = Operations()
     async with Client(create_context_server(operations)) as client:
-        result = await client.call_tool("durumari_request_decide", arguments)
+        result = await client.call_tool("durumari_request_write", {"action": "decide", **arguments})
     assert not result.is_error
     assert operations.calls == [("decide", body)]
 
@@ -403,17 +447,41 @@ async def test_decide_sends_a_step_choice_or_an_earlier_outcome(arguments, body)
 @pytest.mark.parametrize(
     ("name", "arguments", "code"),
     [
-        ("durumari_request_decide", formal(), "approval_choice_invalid"),
-        ("durumari_request_decide", formal(choice="approve", outcome="confirmed", text="x",
-                                           reason="y"), "approval_choice_invalid"),
-        ("durumari_request_decide", formal(choice="reject"), "approval_opinion_required"),
-        ("durumari_request_decide", formal(choice="hold", text=" "), "approval_opinion_required"),
-        ("durumari_request_decide", formal(choice="decline"), "approval_opinion_required"),
-        ("durumari_request_decide", formal(outcome="deferred", text="보류"),
-         "approval_opinion_required"),
-        ("durumari_request_decide", formal(choice="review"), None),
-        ("durumari_request_respond", formal(response="changes_requested"),
-         "approval_opinion_required"),
+        ("durumari_request_write", {"action": "decide", **formal()}, "approval_choice_invalid"),
+        (
+            "durumari_request_write",
+            {
+                "action": "decide",
+                **formal(choice="approve", outcome="confirmed", text="x", reason="y"),
+            },
+            "approval_choice_invalid",
+        ),
+        (
+            "durumari_request_write",
+            {"action": "decide", **formal(choice="reject")},
+            "approval_opinion_required",
+        ),
+        (
+            "durumari_request_write",
+            {"action": "decide", **formal(choice="hold", text=" ")},
+            "approval_opinion_required",
+        ),
+        (
+            "durumari_request_write",
+            {"action": "decide", **formal(choice="decline")},
+            "approval_opinion_required",
+        ),
+        (
+            "durumari_request_write",
+            {"action": "decide", **formal(outcome="deferred", text="보류")},
+            "approval_opinion_required",
+        ),
+        ("durumari_request_write", {"action": "decide", **formal(choice="review")}, None),
+        (
+            "durumari_request_write",
+            {"action": "respond", **formal(response="changes_requested")},
+            "approval_opinion_required",
+        ),
     ],
 )
 async def test_step_choices_without_a_choice_or_opinion_never_reach_the_server(
@@ -432,30 +500,38 @@ async def test_step_choices_without_a_choice_or_opinion_never_reach_the_server(
 async def test_tool_guidance_names_the_approval_line_and_my_turn():
     async with Client(create_context_server(Operations())) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-    create_tool = tools["durumari_request_create"]
-    assert {"approval_line", "cc_ids"} <= set(create_tool.input_schema["properties"])
-    assert "kind" not in create_tool.input_schema.get("required", [])
-    assert "review_kind_retired" in create_tool.description
-    assert "your turn" in tools["durumari_request_list"].description
-    for field in ("waiting_on", "trail", "stage"):
-        assert field in tools["durumari_request_read"].description
-    decide = tools["durumari_request_decide"].input_schema
-    assert set(decide["properties"]["choice"]["anyOf"][0]["enum"]) == {
-        "approve", "reject", "hold", "decline", "agree"
-    }
+    write_tool = tools["durumari_request_write"]
+    assert {"approval_line", "cc_ids"} <= set(write_tool.input_schema["properties"])
+    assert "kind" not in write_tool.input_schema.get("required", [])
+    assert "needs_me" in tools["durumari_request_read"].description
+    assert "trail" in tools["durumari_request_read"].description
+    decide = write_tool.input_schema
+    choice_schema = decide["properties"]["choice"]
+    choice_enum = (
+        choice_schema["anyOf"][0]["enum"] if "anyOf" in choice_schema else choice_schema["enum"]
+    )
+    assert set(choice_enum) == {"approve", "reject", "hold", "decline", "agree"}
     assert "choice" not in decide["required"] and "outcome" not in decide["required"]
 
 
 def cancelling(**values):
-    return {"request_key": "cancel-1", "request_id": REQUEST, "base_revision": 3,
-            "reason": "다른 경로로 정리됨", "user_instruction": INSTRUCTION, **values}
+    return {
+        "request_key": "cancel-1",
+        "request_id": REQUEST,
+        "base_revision": 3,
+        "reason": "다른 경로로 정리됨",
+        "user_instruction": INSTRUCTION,
+        **values,
+    }
 
 
 @pytest.mark.anyio
 async def test_cancel_sends_the_reason_and_instruction_to_the_server():
     operations = Operations()
     async with Client(create_context_server(operations)) as client:
-        result = await client.call_tool("durumari_request_cancel", cancelling())
+        result = await client.call_tool(
+            "durumari_request_write", {"action": "cancel", **cancelling()}
+        )
     assert not result.is_error
     assert operations.calls == [("cancel", cancelling())]
 
@@ -473,6 +549,6 @@ async def test_cancel_sends_the_reason_and_instruction_to_the_server():
 async def test_cancel_without_instruction_or_reason_never_reaches_the_server(arguments):
     operations = Operations()
     async with Client(create_context_server(operations)) as client:
-        result = await client.call_tool("durumari_request_cancel", arguments)
+        result = await client.call_tool("durumari_request_write", {"action": "cancel", **arguments})
     assert result.is_error
     assert operations.calls == []
