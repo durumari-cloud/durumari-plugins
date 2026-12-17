@@ -44,7 +44,6 @@ TOOLS = (
     "durumari_web_publication",
     "durumari_context_reference",
     "durumari_space_page",
-    "durumari_skill_package",
     "durumari_secret_admin",
 )
 
@@ -171,23 +170,6 @@ def register_web_surface_tools(
             },
         )
 
-    def durumari_skill_package(
-        action: Literal["import_npm", "import_zip", "installations", "recommendations"],
-        target_project_id: Id | None = None,
-        skill_id: Id | None = None,
-        package: dict[str, Any] | None = None,
-    ) -> CallToolResult:
-        """Publish a shared Skill release from an npm package (package: package,
-        package_version, version, path, requirements) or a zip (package: archive_base64,
-        version, path, requirements); with skill_id it adds a version. installations: where
-        a Skill is installed; recommendations: the published recommended Skills.
-        Access and secret links use durumari_skill_share and durumari_skill_link."""
-        return call(
-            "durumari_skill_package",
-            action,
-            {"target_project_id": target_project_id, "skill_id": skill_id, "package": package},
-        )
-
     def durumari_secret_admin(
         action: Literal[
             "capabilities",
@@ -256,15 +238,6 @@ def register_web_surface_tools(
     )
     # edit replaces a page's content that every member sees.
     register(durumari_space_page, title="Space pages", required_scopes=both, destructive=True)
-    # import_npm downloads the package from https://registry.npmjs.org and publishes a
-    # Skill release that members can install.
-    register(
-        durumari_skill_package,
-        title="Skill packages",
-        required_scopes=both,
-        destructive=True,
-        open_world=True,
-    )
     # change opens the vault screen where a person changes grants, groups or policy.
     register(
         durumari_secret_admin,

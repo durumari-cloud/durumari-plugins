@@ -37,7 +37,7 @@
 ## 4. 이웃 조회 (`related`)
 
 - HTTP: `GET /api/v2/projects/{project}/contexts/{id}/related?depth=1|2&limit=1..10` (기본 depth 1, limit 5)
-- MCP: `durumari_context_related(context_id, depth=1, limit=5)` — 읽기 전용, 값 없음.
+- MCP: `durumari_context_read(action="related", context_id, depth=1, limit=5)` — 읽기 전용, 값 없음.
 - 플러그인: `ContextClient.read("/" + id + "/related", depth=…, limit=…)`(게이트웨이 경로 허용 목록에 `related` 추가).
 - 응답: `{"id","revision","depth","items":[…, "depth": 1|2, "via"?],"truncated","trust":"untrusted_evidence"}`
 - `limit`은 두 단계 합계다. 1단계를 먼저 채우고 남은 수만큼 2단계(`via` = 거쳐 온 1단계 이웃 ID)를 채운다.
@@ -56,7 +56,7 @@
 
 ## 6. 저장·수정 시 `relates_to`
 
-- `durumari_context_save`의 `relates_to=[{"context_id", "relation"?, "revision"?}]`(최대 8), `durumari_context_revise`의 `changes.relates_to` 같은 형식. HTTP `POST /contexts`·`PATCH /contexts/{id}` 본문도 같다.
+- `durumari_context_write` action=`save`의 `relates_to=[{"context_id", "relation"?, "revision"?}]`(최대 8), `durumari_context_write` action=`revise`의 `changes.relates_to` 같은 형식. HTTP `POST /contexts`·`PATCH /contexts/{id}` 본문도 같다.
 - `relation` 기본값은 `references`. `revision`을 생략하면 대상의 현재 revision에 고정한다.
 - 저장된 revision(source) → 대상(target)으로 `context_relations` 행을 만든다. 대상이 다른 프로젝트·삭제됨·자기 자신이면 `422 invalid_context_reference`, 없는 revision이면 `404`. 실패하면 문서도 저장하지 않는다.
 - 멱등: 같은 요청 키 재전송은 기존 영수증을 돌려주고 관계를 다시 만들지 않는다. 한 요청 안의 중복과 같은 revision 쌍의 기존 활성 관계는 한 번만 둔다.

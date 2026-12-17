@@ -2,7 +2,7 @@
 
 Each tool only opens a task bound to the conversation's project_ref. Writes happen
 in the browser, where the person sees and confirms them; the model then recovers
-IDs and revisions with durumari_resource_status. No tool takes file bytes, review
+IDs and revisions with durumari_space action=resource_status. No tool takes file bytes, review
 text, secret values or passwords.
 """
 
@@ -57,7 +57,7 @@ def register_human_resource_tools(
         File bytes stay in the browser. "manage" needs the connection's files:write
         and the person's own permission; every change keeps the earlier version.
         Open browser_url, then recover verified IDs/revisions/sha256 with
-        durumari_resource_status. Pending is not completion.
+        durumari_space action=resource_status. Pending is not completion.
         """
         return begin(project_ref, request_key, "files", action, file_id, revision)
 
@@ -72,7 +72,7 @@ def register_human_resource_tools(
 
         The person's real role decides what they may answer or resolve. Open
         browser_url, then recover the request ID and applied revision with
-        durumari_resource_status. Never report pending work as completed.
+        durumari_space action=resource_status. Never report pending work as completed.
         """
         return begin(project_ref, request_key, "reviews", action, review_id, revision)
 
@@ -86,7 +86,7 @@ def register_human_resource_tools(
 
         Never send a value or password to this tool, and never ask the person to
         paste one into chat. They change values in the vault, then confirm with
-        their password; durumari_resource_status returns only IDs and revisions.
+        their password; durumari_space action=resource_status returns only IDs and revisions.
         This grants the model no create, read or use permission.
         """
         if not secret_tools():

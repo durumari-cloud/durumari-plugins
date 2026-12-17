@@ -351,8 +351,11 @@ def create_server(adapter: Adapter) -> MCPServer[Any]:
         """Record observed outcome for this connection's receipt; never include result bodies."""
         return safe(lambda: adapter.report(receipt_id, outcome))
 
+    from durumari_mcp.activity_assets import entrypoint_icons
+
     return MCPServer(
         "Durumari",
+        icons=entrypoint_icons(),
         version="0.1.0",
         tools=tools,
         log_level="CRITICAL",

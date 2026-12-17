@@ -54,7 +54,7 @@ def register_board_tools(
 
     def durumari_board_edit(
         cloud_id: Id,
-        action: Literal["create", "operate", "batch", "upload_image", "save_context"],
+        action: Literal["create", "operate", "batch", "upload_image", "save_context", "delete"],
         board_id: BoardId | None = None,
         request_key: Key | None = None,
         space_id: Id | None = None,
@@ -76,7 +76,8 @@ def register_board_tools(
         A reused operation_id replays; a stale expected_version is board_object_conflict.
         upload_image: board_id, data_base64 (PNG or JPEG, up to 5 MB) -> image id.
         save_context: board_id, request_key, space_id, revision, object_ids, title, body
-        saves the selected objects as a Context with the board as evidence."""
+        saves the selected objects as a Context with the board as evidence.
+        delete: board_id deletes one board (the board leaves every list)."""
         return call(
             action,
             {
@@ -94,22 +95,11 @@ def register_board_tools(
             },
         )
 
-    def durumari_board_delete(cloud_id: Id, board_id: BoardId) -> CallToolResult:
-        """Delete one board when the person asked for it (the space's delete permission, or
-        edit for a board you made). The board leaves every list."""
-        return call("delete", {"cloud_id": cloud_id, "board_id": board_id})
-
     register(durumari_board_read, read=True, title="Read boards")
-    # operate/batch with value=null removes a board object.
+    # operate/batch with value=null removes a board object; delete removes the board.
     register(
         durumari_board_edit,
         destructive=True,
-        title="Create or change a board",
+        title="Create, change or delete a board",
         required_scopes=["context:read", "context:write"],
-    )
-    register(
-        durumari_board_delete,
-        destructive=True,
-        title="Delete a board",
-        required_scopes=["context:read", "context:delete"],
     )

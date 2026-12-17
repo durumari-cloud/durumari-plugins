@@ -33,8 +33,13 @@ def toolset(gateway, native=False):
 def test_search_filter_and_query_encoding():
     gateway = Gateway()
     tools = toolset(gateway)
-    tools["durumari_skill_list"](
-        q="ops 운영", permission="create_secret", requires_secret=True, limit=5, after=ID
+    tools["durumari_skill_read"](
+        action="list",
+        q="ops 운영",
+        permission="create_secret",
+        requires_secret=True,
+        limit=5,
+        after=ID,
     )
     url, body, method = gateway.calls[0]
     assert parse_qs(urlsplit(url).query) == {
@@ -50,8 +55,8 @@ def test_search_filter_and_query_encoding():
 def test_list_sends_new_filters_only_when_chosen():
     gateway = Gateway()
     tools = toolset(gateway)
-    tools["durumari_skill_list"]()
-    tools["durumari_skill_list"](tag="infra", required=False, owned=True)
+    tools["durumari_skill_read"](action="list")
+    tools["durumari_skill_read"](action="list", tag="infra", required=False, owned=True)
     assert set(parse_qs(urlsplit(gateway.calls[0][0]).query, keep_blank_values=True)) == {
         "q",
         "after",
@@ -64,11 +69,23 @@ def test_list_sends_new_filters_only_when_chosen():
 def test_management_uses_revision_and_reference_only_dtos():
     gateway = Gateway()
     tools = toolset(gateway)
-    tools["durumari_skill_update"](ID, 1, "Team ops", ["infra"])
-    tools["durumari_skill_select"](ID, 2, "1.0.0")
-    tools["durumari_skill_delete"](ID, 3)
-    tools["durumari_skill_link"](ID, SECRET_ID, 4, 1, 2, "api_token")
-    tools["durumari_skill_unlink"](ID, SECRET_ID, 5, 6)
+    tools["durumari_skill_manage"](
+        action="update", skill_id=ID, base_revision=1, label="Team ops", tags=["infra"]
+    )
+    tools["durumari_skill_manage"](action="select", skill_id=ID, base_revision=2, version="1.0.0")
+    tools["durumari_skill_manage"](action="delete", skill_id=ID, base_revision=3)
+    tools["durumari_skill_manage"](
+        action="link",
+        skill_id=ID,
+        secret_id=SECRET_ID,
+        base_revision=4,
+        secret_revision=1,
+        secret_policy_revision=2,
+        slot="api_token",
+    )
+    tools["durumari_skill_manage"](
+        action="unlink", skill_id=ID, secret_id=SECRET_ID, base_revision=5, link_revision=6
+    )
     assert [call[2] for call in gateway.calls] == ["PATCH", "PATCH", "DELETE", "PATCH", "DELETE"]
     assert gateway.calls[3][1] == {
         "base_revision": 4,
@@ -103,8 +120,14 @@ class Linking(Gateway):
 def test_permission_and_required_changes_only_return_the_browser_settings_link():
     gateway = Linking()
     tools = toolset(gateway)
-    shared = tools["durumari_skill_share"](ID, "group", SECRET_ID, ["read", "write"])
-    required = tools["durumari_skill_set_required"](ID, True)
+    shared = tools["durumari_skill_manage"](
+        action="share",
+        skill_id=ID,
+        principal_type="group",
+        principal_id=SECRET_ID,
+        permissions=["read", "write"],
+    )
+    required = tools["durumari_skill_manage"](action="set_required", skill_id=ID, required=True)
     assert {call[2] for call in gateway.calls} == {"GET"}
     assert all(call[1] is None for call in gateway.calls)
     assert shared["status"] == "browser_confirmation_required"
@@ -137,7 +160,9 @@ def test_settings_link_only_points_at_this_projects_skills_page(skills_url):
     from mcp.server.mcpserver.exceptions import ToolError
 
     with pytest.raises(ToolError, match="skill_settings_link_unavailable"):
-        toolset(Linking(skills_url))["durumari_skill_share"](ID, read_policy="members")
+        toolset(Linking(skills_url))["durumari_skill_manage"](
+            action="share", skill_id=ID, read_policy="members"
+        )
 
 
 def test_settings_link_rejects_another_projects_skill():
@@ -145,16 +170,16 @@ def test_settings_link_rejects_another_projects_skill():
 
     tools = toolset(Linking(project="other"))
     with pytest.raises(ToolError, match="skill_scope_mismatch"):
-        tools["durumari_skill_set_required"](ID, False)
+        tools["durumari_skill_manage"](action="set_required", skill_id=ID, required=False)
     with pytest.raises(ToolError, match="skill_scope_mismatch"):
-        tools["durumari_skill_get"](ID)
+        tools["durumari_skill_read"](action="get", skill_id=ID)
 
 
 def test_versions_and_principals_are_plain_reads():
     gateway = Gateway()
     tools = toolset(gateway)
-    tools["durumari_skill_versions"](ID)
-    tools["durumari_skill_principals"]()
+    tools["durumari_skill_read"](action="versions", skill_id=ID)
+    tools["durumari_skill_read"](action="principals")
     assert gateway.calls == [
         ("/api/v2/agent/skills/" + ID + "/versions", None, "GET"),
         ("/api/v2/agent/skills/principals", None, "GET"),
@@ -164,11 +189,12 @@ def test_versions_and_principals_are_plain_reads():
 def test_publish_transmits_only_files_and_named_requirements():
     gateway = Gateway()
     tools = toolset(gateway)
-    tools["durumari_skill_publish"](
-        "team",
-        "1.0.0",
-        {"SKILL.md": "public instructions"},
-        [Requirement(name="api_token", kind="api_token")],
+    tools["durumari_skill_manage"](
+        action="publish",
+        name="team",
+        version="1.0.0",
+        files={"SKILL.md": "public instructions"},
+        requirements=[Requirement(name="api_token", kind="api_token")],
     )
     assert gateway.calls[0][1] == {
         "name": "team",
@@ -189,7 +215,9 @@ def test_remote_mismatched_project_is_a_fixed_error():
     gateway = Gateway()
     gateway.profile = SimpleNamespace(project_id="other")
     with pytest.raises(Exception, match="skill_scope_mismatch"):
-        toolset(gateway)["durumari_skill_update"](ID, 1, "Team")
+        toolset(gateway)["durumari_skill_manage"](
+            action="update", skill_id=ID, base_revision=1, label="Team"
+        )
 
 
 def test_cli_single_step_install_parses_without_client_and_requests_enrollment():
@@ -287,25 +315,13 @@ async def test_mcp_tool_listing_advertises_every_skill_scope_required_by_the_gat
     async with Client(create_context_server(Operations())) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
     expected = {
-        "durumari_skill_list": ["context:read"],
         "durumari_skill_read": ["context:read"],
-        "durumari_skill_publish": ["context:read", "context:write"],
-        "durumari_skill_update": ["context:read", "context:write"],
-        "durumari_skill_select": ["context:read", "context:write"],
-        "durumari_skill_get": ["context:read"],
-        "durumari_skill_principals": ["context:read"],
-        "durumari_skill_versions": ["context:read"],
-        "durumari_skill_share": ["context:read"],
-        "durumari_skill_set_required": ["context:read"],
-        "durumari_skill_delete": ["context:read", "context:delete"],
-        "durumari_skill_secret_links": ["context:read", "secrets:list"],
-        "durumari_skill_link": ["context:read", "context:write", "secrets:list"],
-        "durumari_skill_unlink": ["context:read", "context:write", "secrets:list"],
+        "durumari_skill_manage": ["context:read", "context:write"],
         "durumari_secret_list": ["secrets:list"],
         "durumari_secret_status": ["secrets:list"],
         "durumari_secret_request": ["secrets:create"],
         "durumari_context_read": ["context:read"],
-        "durumari_context_save": ["context:read", "context:write"],
+        "durumari_context_write": ["context:read", "context:write"],
     }
     for name, scopes in expected.items():
         assert tools[name].meta["securitySchemes"] == [{"type": "oauth2", "scopes": scopes}]

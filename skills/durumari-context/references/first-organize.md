@@ -31,4 +31,4 @@ does not show.
    `request_key` such as `first-organize-partial:<project_id>:<attempt>` (a new value for
    each attempt) so a later complete run can still be saved.
 6. Do not edit people's existing documents during a first organization; propose changes
-   with `durumari_proposal_create` and wait for their decision.
+   with `durumari_proposal_write` action=`create` and wait for their decision.

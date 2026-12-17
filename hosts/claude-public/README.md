@@ -21,98 +21,105 @@ the server against your current permissions.
 
 ## What the tools can do
 
-Most tools read: search, list and open documents, work logs, boards, meeting
-transcripts, Skills and requests in the spaces you allowed. The tools below change
-data, reach other people or reach outside systems. Each is marked in the tool list as
-not read-only, and the ones that delete, overwrite, share, publish, pay or change
-permissions are also marked destructive.
+The connection this plugin adds (`https://mcp.durumari.cloud/mcp`, no query string) lists
+21 core tools. More tool groups appear only when a connection URL names them with
+`?toolsets=` (see [Optional tool groups](#optional-tool-groups)); this plugin does not.
 
-Some steps are never done by Claude alone. Where this list says **you approve on the
+Every tool that changes data is marked in the tool list as not read-only. The ones that
+delete, overwrite, share, publish, pay or change permissions are also marked destructive,
+and the ones that reach email, a chat server, the public web, a payment provider, Git or
+npm are marked open-world.
+
+Some steps are never done by Claude alone. Where this page says **you approve on the
 web**, the tool only records a request and returns a Durumari page; nothing happens
 until a person with the right role opens that page and confirms. Vault (secret) and
 Skill permission screens also ask for your password.
 
-### Send to other people or outside services
+### Core tools: read only
 
-- `durumari_member_manage`: invite people to a cloud or space, resend or revoke
-  invitations, change member aliases, groups and space-wide view access. Invitations
-  are sent by email. Inviting, resending, changing groups and opening view to everyone:
-  **you approve on the web**. Revoking an invitation, changing aliases and retrying a
-  failed space invitation run directly.
-- `durumari_action_request`: ask for member, group, grant, invitation, document
-  sharing or deletion changes. **You approve on the web**; approved invitations are
-  sent by email.
-- `durumari_chat_channels`: connect a chat channel to a space's inbox, pause or remove
-  it, and register or revoke a Mattermost slash command with a token you give. Runs
-  directly; needs a space owner. Connecting contacts the chat server.
-- `durumari_request_create`, `durumari_work_log_request`,
-  `durumari_access_request_create`: send a decision request, a teammate request or an
-  access request inside Durumari. The people asked are notified; sending grants
-  nothing.
+`durumari_account_search`, `durumari_context_read`, `durumari_file_read`,
+`durumari_my_work`, `durumari_policy_index`, `durumari_proposal_read`,
+`durumari_request_read`, `durumari_skill_read` and `durumari_work_log_read` search, list
+and open documents, files, requests, Skills and work logs in the spaces you allowed.
+`durumari_secret_list` and `durumari_secret_status` show vault names, metadata and the
+state of a vault request, never a secret value.
 
-### Publish or share
+### Core tools that change data
 
-- `durumari_web_publication`: publish, unpublish or re-address a space or document on
-  the public web. **You approve on the web**. Pinning an already public page to a
-  snapshot runs directly.
-- `durumari_context_reference`: share a document with another space, or change or
-  revoke that share. **You approve on the web**.
-- `durumari_skill_publish`, `durumari_skill_import_git`, `durumari_skill_package`:
-  publish a Skill version from files, a Git repository or an npm package or zip
-  (Git and npm are fetched from the outside service). A new Skill is visible only to
-  you until it is shared.
-- `durumari_skill_share`, `durumari_skill_set_required`: prepare a change to who may
-  use a Skill, or whether every member must have it. **You approve on the web** with
-  your password.
-
-### Delete, hide or overwrite
-
-- `durumari_context_version` (delete, restore), `durumari_context_revise`,
-  `durumari_proposal_apply`: delete a document (restorable), or write a new revision.
-- `durumari_work_log_update`, `durumari_work_log_raw_manage`: update a work log;
-  delete a work log's raw material (cannot be restored) or change who may read it.
-- `durumari_board_edit`, `durumari_board_delete`: change or delete a whiteboard.
-- `durumari_chat_inbox_discard`: discard a chat inbox item and its text.
-- `durumari_file_manage`, `durumari_files_browser`: remove an unlinked upload, attach
-  a file, or upload, replace and remove files in the browser (earlier versions kept).
-- `durumari_document_type_submit`, `durumari_graph_submit`: change or delete document
-  types, columns and document relations.
-- `durumari_meeting_transcript_correct`, `durumari_meeting_transcript_delete_segment`:
-  correct or hide (restorable) a meeting transcript segment.
-- `durumari_space_page`, `durumari_cloud_rename`, `durumari_space_rename`,
-  `durumari_cloud_settings`: edit space pages, rename a cloud or space, change the
-  cloud's language, dashboard, icon or your display name.
-- `durumari_skill_update`, `durumari_skill_select`, `durumari_skill_delete`: change a
-  Skill's label, the version members use, or delete it.
-- `durumari_agent_runs`: stop or remove one of your Agent runs.
-- `durumari_cloud_membership`: leave a cloud when you ask. Withdrawing your account:
-  **you do it on the web** after signing in again.
-
-Tools in this group change data directly. Claude is instructed to use them only when
+These run directly when Claude calls them. Claude is instructed to use them only when
 you ask, and most refuse a change based on an outdated revision.
 
-### Payments
+- `durumari_context_write`: save a new document, revise one, delete it (restorable) or
+  restore it.
+- `durumari_proposal_write`: propose a change to a document, or apply a proposal a person
+  has confirmed.
+- `durumari_context_manage`: set your own favourite and "read" marks, wake an archived
+  document, or import from a legacy archive.
+- `durumari_work_log_write`: create, update or import a work log.
+- `durumari_request_write`: create, comment on, revise, answer, decide or cancel a
+  decision request inside Durumari. The people asked are notified in Durumari; sending
+  grants nothing. Claude submits your review or your choice on an approval step only
+  on your explicit instruction, and a submitted choice is final.
+- `durumari_file_write`: upload a file, remove an upload not yet attached, or attach an
+  upload to a document.
+- `durumari_document_type`: create, change or delete document types, columns, table rows
+  and properties, set a key prefix, close a sprint, or run an issue import.
+- `durumari_graph`: add, accept or dismiss relations between documents.
+- `durumari_glossary`: add or change glossary terms, record where a term was seen, or
+  propose a change.
+- `durumari_space`: choose or leave the space this conversation works in. This changes
+  only this connection's target.
 
-- `durumari_billing`: read your plan and invoices page, or prepare a plan change
-  (checkout, cancel, resume, seats, change plan). Preparing asks the payment provider
-  for a price. It never charges or changes a plan: **you confirm and pay on the web**.
+The core tools do not send email, post to the public web, take payment, change members
+or permissions, or read or record meetings.
 
-### Permissions, secrets and connections
+### Optional tool groups
 
-- `durumari_access_requests`: approve or deny someone's access request. Approving:
-  the cloud owner **approves on the web**. Denying runs directly.
-- `durumari_agent_connections`: change how much Context agents receive in a space, or
-  the cloud's agent connection policy. The policy: the owner **approves on the web**.
-- `durumari_secret_admin`, `durumari_secret_browser`, `durumari_secret_request`: read
-  vault metadata (never a value), or open the secure vault screen to create, replace,
-  delete or share a secret. **You do it on the web** with your password. Claude never
-  receives or sends a secret value.
-- `durumari_skill_link`, `durumari_skill_unlink`: link or unlink a secret reference to
-  a Skill. Linking never grants use of the secret.
-- `durumari_request_respond`, `durumari_request_decide`, `durumari_request_cancel`:
-  submit your review, your choice on an approval step, or cancel your own request.
-  Only on your explicit instruction; a submitted choice is final.
-- `durumari_reviews_browser`: create or answer review requests in the browser.
+A connection URL such as `https://mcp.durumari.cloud/mcp?toolsets=boards,transcripts`
+adds these groups. They are not part of this plugin's connection.
+
+- `admin`: `durumari_cloud_read` reads cloud and space members, permissions, settings,
+  invitations, access requests and agent connections.
+  `durumari_cloud_manage` invites or changes members, groups, grants, deletions, chat
+  channels, cloud/space renames, settings, access requests, agent connections and agent
+  runs; **you approve high-risk changes on the web**, approved invitations are sent by
+  email and chat channel links contact the chat server. `durumari_web_publication`
+  publishes, unpublishes or re-addresses a space or document on the public web
+  (**you approve on the web**; pinning an already public page to a snapshot runs
+  directly). `durumari_billing` reads your plan and invoices page or prepares a plan
+  change (checkout, cancel, resume, seats, change plan); preparing asks the payment
+  provider for a price, and it never charges or changes a plan: **you confirm and pay on
+  the web**. `durumari_notion_import_prepare` prepares Notion pages you provided for an import
+  review.
+- `skills`: `durumari_skill_manage` publishes a Skill version from files, a Git
+  repository, or an npm package or zip (Git and npm are fetched from the outside
+  service), updates its label or version selection, deletes it, links or unlinks a secret
+  reference (never grants use), or prepares a permission or required-Skill change
+  (**you approve on the web** with your password). A new Skill is visible only to you
+  until it is shared.
+- `worklog_ext`: `durumari_work_log_collab` sends or answers a teammate work-log request
+  or a file/branch claim, deletes a work log's raw material (cannot be restored) and
+  changes who may read it.
+- `transcripts`: `durumari_transcript_read` searches and reads meeting transcripts that
+  already exist in Durumari. `durumari_transcript_edit` corrects, hides (restorable) or
+  restores a transcript segment, or suggests a speaker name. Neither tool starts a
+  recording.
+- `chat`: `durumari_chat_inbox_read` reads, and `durumari_chat_inbox_manage` organises or
+  discards, a chat inbox item.
+- `secrets`: `durumari_secret_admin` reads vault metadata (never a value) and
+  `durumari_secret_request` opens the secure vault screen to create, replace, delete or
+  share a secret. **You do it on the web** with your password. Claude never receives or
+  sends a secret value.
+- `boards`: `durumari_board_read` reads, and `durumari_board_edit` creates, changes or
+  deletes, a whiteboard.
+- `ui`: `durumari_context_view` reads the space's document views and
+  `durumari_context_explore` opens a graph for collecting documents;
+  `durumari_context_import` previews and imports text or files you select on a Durumari
+  page; `durumari_context_reference` shares a
+  document with another space or changes or revokes that share (**you approve on the
+  web**); `durumari_space_page` edits space pages; `durumari_open_ui` opens a Durumari
+  page for projects, documents, files, review requests, secrets or a confirmed write
+  result.
 
 ## Data and privacy
 

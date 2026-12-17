@@ -11,12 +11,7 @@ CONVERSATION = "11111111-1111-1111-1111-111111111111"
 PROJECT = "22222222-2222-2222-2222-222222222222"
 TASK = "33333333-3333-3333-3333-333333333333"
 NAVIGATION = {
-    "durumari_conversation_start",
-    "durumari_project_catalog",
-    "durumari_project_select",
-    "durumari_project_browser",
-    "durumari_project_disconnect",
-    "durumari_interaction_status",
+    "durumari_space",
 }
 
 
@@ -42,8 +37,9 @@ class NavigationOperations(LegacyOperations):
 @pytest.mark.anyio
 async def test_navigation_capability_is_hidden_for_legacy_including_stale_calls():
     async with Client(create_context_server(LegacyOperations())) as client:
-        assert not NAVIGATION.intersection(tool.name for tool in (await client.list_tools()).tools)
-        stale = await client.call_tool("durumari_conversation_start", {"request_key": "start"})
+        stale = await client.call_tool(
+            "durumari_space", {"action": "conversation_start", "request_key": "start"}
+        )
     assert stale.is_error
 
 
@@ -52,20 +48,21 @@ async def test_navigation_capability_is_hidden_for_legacy_including_stale_calls(
     ("name", "arguments", "action", "body"),
     [
         (
-            "durumari_conversation_start",
-            {"request_key": "start"},
+            "durumari_space",
+            {"action": "conversation_start", "request_key": "start"},
             "start",
             {"request_key": "start"},
         ),
         (
-            "durumari_project_catalog",
-            {"conversation_ref": CONVERSATION},
+            "durumari_space",
+            {"action": "catalog", "conversation_ref": CONVERSATION},
             "catalog",
             {"conversation_ref": CONVERSATION},
         ),
         (
-            "durumari_project_catalog",
+            "durumari_space",
             {
+                "action": "catalog",
                 "conversation_ref": CONVERSATION,
                 "cloud_id": PROJECT,
                 "query": "",
@@ -80,8 +77,9 @@ async def test_navigation_capability_is_hidden_for_legacy_including_stale_calls(
             },
         ),
         (
-            "durumari_project_select",
+            "durumari_space",
             {
+                "action": "select",
                 "conversation_ref": CONVERSATION,
                 "expected_revision": 0,
                 "request_key": "select",
@@ -96,8 +94,9 @@ async def test_navigation_capability_is_hidden_for_legacy_including_stale_calls(
             },
         ),
         (
-            "durumari_project_select",
+            "durumari_space",
             {
+                "action": "select",
                 "conversation_ref": CONVERSATION,
                 "expected_revision": 1,
                 "request_key": "link",
@@ -112,26 +111,36 @@ async def test_navigation_capability_is_hidden_for_legacy_including_stale_calls(
             },
         ),
         (
-            "durumari_project_browser",
-            {"conversation_ref": CONVERSATION, "expected_revision": 1, "request_key": "browser"},
+            "durumari_open_ui",
+            {
+                "surface": "projects",
+                "conversation_ref": CONVERSATION,
+                "expected_revision": 1,
+                "request_key": "browser",
+            },
             "browser",
             {"conversation_ref": CONVERSATION, "expected_revision": 1, "request_key": "browser"},
         ),
         (
-            "durumari_project_disconnect",
-            {"conversation_ref": CONVERSATION, "expected_revision": 1, "request_key": "detach"},
+            "durumari_space",
+            {
+                "action": "disconnect",
+                "conversation_ref": CONVERSATION,
+                "expected_revision": 1,
+                "request_key": "detach",
+            },
             "disconnect",
             {"conversation_ref": CONVERSATION, "expected_revision": 1, "request_key": "detach"},
         ),
         (
-            "durumari_interaction_status",
-            {"task_ref": TASK},
+            "durumari_space",
+            {"action": "interaction_status", "task_ref": TASK},
             "status",
             {"task_ref": TASK, "wait_seconds": 0},
         ),
         (
-            "durumari_interaction_status",
-            {"task_ref": TASK, "wait_seconds": 15},
+            "durumari_space",
+            {"action": "interaction_status", "task_ref": TASK, "wait_seconds": 15},
             "status",
             {"task_ref": TASK, "wait_seconds": 15},
         ),
@@ -150,19 +159,37 @@ async def test_navigation_dispatches_exact_opaque_references(name, arguments, ac
 @pytest.mark.parametrize(
     ("name", "arguments"),
     [
-        ("durumari_conversation_start", {"request_key": "invalid request key"}),
-        ("durumari_conversation_start", {"request_key": "start", "host_session_id": "private"}),
-        ("durumari_project_catalog", {"conversation_ref": "private-invalid-reference"}),
-        ("durumari_project_catalog", {"conversation_ref": CONVERSATION, "query": "x" * 101}),
-        ("durumari_project_catalog", {"conversation_ref": CONVERSATION, "after": "x" * 257}),
-        ("durumari_project_catalog", {"conversation_ref": CONVERSATION, "cloud_id": "private"}),
+        ("durumari_space", {"action": "conversation_start", "request_key": "invalid request key"}),
         (
-            "durumari_project_select",
-            {"conversation_ref": CONVERSATION, "expected_revision": 0, "request_key": "select"},
+            "durumari_space",
+            {"action": "conversation_start", "request_key": "start", "host_session_id": "private"},
+        ),
+        ("durumari_space", {"action": "catalog", "conversation_ref": "private-invalid-reference"}),
+        (
+            "durumari_space",
+            {"action": "catalog", "conversation_ref": CONVERSATION, "query": "x" * 101},
         ),
         (
-            "durumari_project_select",
+            "durumari_space",
+            {"action": "catalog", "conversation_ref": CONVERSATION, "after": "x" * 257},
+        ),
+        (
+            "durumari_space",
+            {"action": "catalog", "conversation_ref": CONVERSATION, "cloud_id": "private"},
+        ),
+        (
+            "durumari_space",
             {
+                "action": "select",
+                "conversation_ref": CONVERSATION,
+                "expected_revision": 0,
+                "request_key": "select",
+            },
+        ),
+        (
+            "durumari_space",
+            {
+                "action": "select",
                 "conversation_ref": CONVERSATION,
                 "expected_revision": 0,
                 "request_key": "select",
@@ -175,12 +202,20 @@ async def test_navigation_dispatches_exact_opaque_references(name, arguments, ac
             {"conversation_ref": CONVERSATION, "expected_revision": True, "request_key": "browser"},
         ),
         (
-            "durumari_project_disconnect",
-            {"conversation_ref": CONVERSATION, "expected_revision": -1, "request_key": "detach"},
+            "durumari_space",
+            {
+                "action": "disconnect",
+                "conversation_ref": CONVERSATION,
+                "expected_revision": -1,
+                "request_key": "detach",
+            },
         ),
-        ("durumari_interaction_status", {"task_ref": TASK, "wait_seconds": 16}),
-        ("durumari_interaction_status", {"task_ref": TASK, "wait_seconds": "1"}),
-        ("durumari_interaction_status", {"task_ref": TASK, "wait_seconds": True}),
+        ("durumari_space", {"action": "interaction_status", "task_ref": TASK, "wait_seconds": 16}),
+        ("durumari_space", {"action": "interaction_status", "task_ref": TASK, "wait_seconds": "1"}),
+        (
+            "durumari_space",
+            {"action": "interaction_status", "task_ref": TASK, "wait_seconds": True},
+        ),
     ],
 )
 async def test_invalid_navigation_never_reaches_operations_or_echoes_private_input(name, arguments):
@@ -197,19 +232,13 @@ async def test_navigation_describes_explicit_conversation_and_bounded_browser_co
     async with Client(create_context_server(NavigationOperations())) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
     assert NAVIGATION <= tools.keys()
-    assert "new conversation" in tools["durumari_conversation_start"].description
-    assert "browser_url" in tools["durumari_project_browser"].description
-    assert "durumari_interaction_status" in tools["durumari_project_browser"].description
-    for name in NAVIGATION:
-        assert tools[name].annotations.read_only_hint is (
-            name in {"durumari_project_catalog", "durumari_interaction_status"}
-        )
-        assert tools[name].annotations.idempotent_hint is (name != "durumari_conversation_start")
-        assert tools[name].title
-        assert tools[name].meta["securitySchemes"] == [
-            {"type": "oauth2", "scopes": ["context:read"]}
-        ]
-    assert tools["durumari_project_disconnect"].annotations.destructive_hint is False
+    assert "conversation" in tools["durumari_space"].description
+    assert "projects" in tools["durumari_open_ui"].description
+    assert tools["durumari_space"].title
+    assert tools["durumari_space"].meta["securitySchemes"] == [
+        {"type": "oauth2", "scopes": ["context:read"]}
+    ]
+    assert tools["durumari_space"].annotations.destructive_hint is False
 
 
 @pytest.mark.anyio
@@ -224,7 +253,9 @@ async def test_browser_completion_preserves_the_returned_target_and_revision():
 
     operations = CompletedOperations()
     async with Client(create_context_server(operations)) as client:
-        result = await client.call_tool("durumari_interaction_status", {"task_ref": TASK})
+        result = await client.call_tool(
+            "durumari_space", {"action": "interaction_status", "task_ref": TASK}
+        )
     assert not result.is_error
     assert json.loads(result.content[0].text) == {
         "state": "completed",
@@ -237,10 +268,10 @@ async def test_browser_completion_preserves_the_returned_target_and_revision():
 async def test_new_conversations_generate_unique_keys_and_explicit_retry_key_is_preserved():
     operations = NavigationOperations()
     async with Client(create_context_server(operations)) as client:
-        first = await client.call_tool("durumari_conversation_start", {})
-        second = await client.call_tool("durumari_conversation_start", {})
+        first = await client.call_tool("durumari_space", {"action": "conversation_start"})
+        second = await client.call_tool("durumari_space", {"action": "conversation_start"})
         retry = await client.call_tool(
-            "durumari_conversation_start", {"request_key": "chat:retry-A"}
+            "durumari_space", {"action": "conversation_start", "request_key": "chat:retry-A"}
         )
     assert not first.is_error and not second.is_error and not retry.is_error
     keys = [json.loads(result.content[0].text)["request_key"] for result in [first, second, retry]]

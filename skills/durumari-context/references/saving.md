@@ -55,13 +55,13 @@ retry the save. Older servers send neither field.
 - One stable key per intended write: `<issue>-<topic>-<purpose>`, letters, digits and
   `_.:-` only, up to 128 characters.
 - Reuse the same key when retrying the same write.
-- After a lost reply, call `durumari_context_operation` with that key. Only `stored`
+- After a lost reply, call `durumari_context_read` action=`operation` with that key. Only `stored`
   confirms persistence.
 
 ## Revising
 
 1. Read the latest outline or section; keep `revision` and section `sha256`.
-2. Call `durumari_context_revise` with `base_revision` and
+2. Call `durumari_context_write` action=`revise` with `base_revision` and
    `sections=[{id, before_sha256, text}]`, or changed fields. A section replacement
    replaces the whole section: read it to the end first (`truncated` -> `next_after`);
    a cut to half or less of a 1,000+ character section needs `allow_shrink`.

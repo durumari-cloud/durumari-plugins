@@ -103,7 +103,7 @@ def handshake_then_tools(server: Server) -> set[str]:
 @pytest.mark.parametrize("order", ["probe-first", "initialize-first"])
 def test_pipelined_probe_and_initialize_connect_in_either_order(server, order):
     server.send(*([PROBE, INITIALIZE] if order == "probe-first" else [INITIALIZE, PROBE]))
-    assert "durumari_context_search" in handshake_then_tools(server)
+    assert "durumari_context_read" in handshake_then_tools(server)
     # The probe is refused by the handshake era in both orders, never answered as modern.
     assert "error" in server.reply(PROBE["id"])
 

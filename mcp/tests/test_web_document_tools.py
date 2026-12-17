@@ -11,15 +11,11 @@ from durumari_mcp.cloud_protocol import create_context_server
 PROJECT = "11111111-1111-4111-8111-111111111111"
 TOOLS = {
     "durumari_context_view": (True, ["context:read"]),
-    "durumari_context_mark": (False, ["context:read"]),
-    "durumari_context_unarchive": (False, ["context:read", "context:write"]),
-    "durumari_context_archive": (True, ["context:read"]),
-    "durumari_file_list": (True, ["files:read"]),
-    "durumari_file_manage": (False, ["files:read", "files:write"]),
-    "durumari_graph_read": (True, ["context:read"]),
-    "durumari_graph_submit": (False, ["context:read", "context:write"]),
-    "durumari_document_type_read": (True, ["context:read"]),
-    "durumari_document_type_submit": (False, ["context:read", "context:write"]),
+    "durumari_context_manage": (False, ["context:read", "context:write"]),
+    "durumari_file_read": (True, ["files:read"]),
+    "durumari_file_write": (False, ["files:read", "files:write"]),
+    "durumari_graph": (False, ["context:read", "context:write"]),
+    "durumari_document_type": (False, ["context:read", "context:write"]),
 }
 
 
@@ -73,8 +69,8 @@ async def test_tools_declare_read_only_hints_and_oauth_units():
         tool = tools[name]
         assert tool.annotations.read_only_hint is read, name
         assert tool.meta["securitySchemes"] == [{"type": "oauth2", "scopes": units}], name
-    assert tools["durumari_document_type_submit"].annotations.destructive_hint is True
-    assert tools["durumari_graph_submit"].annotations.destructive_hint is True
+    assert tools["durumari_document_type"].annotations.destructive_hint is True
+    assert tools["durumari_graph"].annotations.destructive_hint is True
 
 
 @pytest.mark.anyio
@@ -91,11 +87,11 @@ async def test_calls_send_only_the_arguments_given_to_the_named_target():
             },
         )
         await client.call_tool(
-            "durumari_document_type_submit",
+            "durumari_document_type",
             {"action": "update", "type_id": "minutes", "body": {"icon": "x"}},
         )
         await client.call_tool(
-            "durumari_context_mark",
+            "durumari_context_manage",
             {"action": "feed_check", "items": [{"context_id": "c1", "revision": 2}]},
         )
     assert json.loads(answer.content[0].text) == {
@@ -124,7 +120,7 @@ async def test_sprint_close_and_progress_reach_the_client_as_given():
     operations = WithExtras()
     async with Client(create_context_server(operations)) as client:
         await client.call_tool(
-            "durumari_document_type_submit",
+            "durumari_document_type",
             {
                 "action": "sprint_close",
                 "context_id": "ACME-3",
@@ -133,7 +129,7 @@ async def test_sprint_close_and_progress_reach_the_client_as_given():
             },
         )
         await client.call_tool(
-            "durumari_document_type_read",
+            "durumari_document_type",
             {"action": "properties", "context_id": "ACME-1", "include_progress": True},
         )
     assert operations.calls == [

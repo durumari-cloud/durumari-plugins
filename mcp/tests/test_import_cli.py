@@ -144,18 +144,16 @@ async def test_mcp_tool_passes_job_and_body_for_import_actions():
     operations = Plain()
     async with Client(create_context_server(operations)) as client:
         await client.call_tool(
-            "durumari_document_type_submit",
+            "durumari_document_type",
             {
                 "action": "import_chunk",
                 "job_id": JOB,
                 "body": {"index": 0, "data": "eA=="},
             },
         )
-        await client.call_tool(
-            "durumari_document_type_read", {"action": "import_job", "job_id": JOB}
-        )
+        await client.call_tool("durumari_document_type", {"action": "import_job", "job_id": JOB})
         refused = await client.call_tool(
-            "durumari_document_type_submit", {"action": "import_unknown", "job_id": JOB}
+            "durumari_document_type", {"action": "import_unknown", "job_id": JOB}
         )
     assert operations.calls == [
         (

@@ -224,7 +224,7 @@ def test_injection_is_bounded_and_drops_bodies_and_malformed_entries(gateway, mo
     text = start(gateway)
     notice = text[text.index("Durumari requests") :]
     assert len(notice) <= request_notices.NOTICE_CHARS
-    assert "표시하지 않은 항목" in notice and "durumari_request_list" in notice
+    assert "표시하지 않은 항목" in notice and "durumari_request_read(action=list)" in notice
     assert "내 차례 12건" in notice
     assert "긴 제목 " * 30 not in notice  # titles clipped to 120 characters
     for forbidden in ("private-request-body", "private-invalid-object", "not-an-id"):
@@ -326,7 +326,7 @@ def test_first_observation_does_not_reannounce_completed_history(gateway, notice
     if profile:
         assert request_notices.load_cursor(profile, "project-one") is not None
     else:
-        assert "기록 확인 불가" in text and "durumari_request_list" in text
+        assert "기록 확인 불가" in text and "durumari_request_read(action=list)" in text
 
 
 @pytest.mark.parametrize("notice", [request_notices.session_notice, request_notices.prompt_notice])

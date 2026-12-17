@@ -15,12 +15,12 @@ The document format, the evidence rules and a filled example are in
 
 ## 1. Target and existing map
 
-1. `durumari_project_status` for the space and `shared_documents_language`. Write the
+1. `durumari_space` action=`status` for the space and `shared_documents_language`. Write the
    map in that language; keep paths, identifiers and endpoints as they are in the code.
 2. Take the repository root and commit from Git: `git rev-parse --show-toplevel`,
    `git rev-parse HEAD`, `git status --porcelain`. A dirty tree is fine, but the map
    describes the commit: say so, and leave uncommitted files out.
-3. Look for the map of this repository before making one: `durumari_context_search`
+3. Look for the map of this repository before making one: `durumari_context_read` action=`search`
    with the repository name and "앱 지도" (also "app map"), then read the candidate's
    outline. A document is this repository's map when its first section names the same
    repository. If it exists, go to **Running it again**. Never create a second map for
@@ -65,7 +65,7 @@ agreement for that run.
 
 ## 4. Save
 
-`durumari_context_save` with:
+`durumari_context_write` action=`save` with:
 
 | Field | Value |
 |---|---|
@@ -86,17 +86,17 @@ person any receipt `warnings`.
 A map is more useful when each part points to why it is built that way.
 
 1. For each component, search the space for the decisions and specs about it
-   (`durumari_context_search`, one or two distinctive terms; try the component name
+   (`durumari_context_read` action=`search`, one or two distinctive terms; try the component name
    and its main noun separately).
 2. Read the section that matters before proposing a link. A title or a search snippet
    is not enough to claim a relation.
 3. Propose candidates as a short list: component, document title, relation and the
    one line that shows it. Relations: `implements` when the code carries out that
    decision or spec, `references` when the document only describes the same area.
-4. Link only what the person confirms: `durumari_context_revise` with
+4. Link only what the person confirms: `durumari_context_write` action=`revise` with
    `changes.relates_to=[{context_id, relation, revision}]`. Up to 8 per call; it can
    ride in the same revise as changed sections. Do not write a document id into the
-   body as a substitute for the link. Check the result with `durumari_context_related`.
+   body as a substitute for the link. Check the result with `durumari_context_read` action=`related`.
 5. Leave a component without a link when nothing fits. Do not invent a relation to
    fill the list, and do not link documents the person cannot read in this space.
 
@@ -122,7 +122,7 @@ and changes only what moved.
    statements still hold. Formatting-only or test-only changes usually leave it true;
    then leave that section alone.
 6. Show the person the sections you will change and why. After they agree, send one
-   `durumari_context_revise` with `base_revision` and
+   `durumari_context_write` action=`revise` with `base_revision` and
    `sections=[{id, before_sha256, text}]` holding only the sections whose text
    changes, plus the scan basis section with the new commit. Read each section to its
    end before replacing it; a replacement replaces the whole section, heading included.

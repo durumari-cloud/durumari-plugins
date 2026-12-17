@@ -21,6 +21,41 @@ from durumari_mcp.tool_arguments import argument_error
 from durumari_mcp.version_info import runtime_version
 
 
+def compact_tool_schema(schema: Any, *, is_props_map: bool = False) -> Any:
+    """Drop redundant Pydantic titles/null defaults and flatten single-type nullables."""
+    if isinstance(schema, list):
+        return [compact_tool_schema(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    if is_props_map:
+        return {key: compact_tool_schema(value) for key, value in schema.items()}
+    compacted: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key == "title":
+            continue
+        if key == "default" and value is None:
+            continue
+        if key == "properties" and isinstance(value, dict):
+            compacted[key] = compact_tool_schema(value, is_props_map=True)
+        else:
+            compacted[key] = compact_tool_schema(value)
+    branches = compacted.get("anyOf")
+    if isinstance(branches, list):
+        non_null = [item for item in branches if item != {"type": "null"}]
+        if len(non_null) == 1 and len(non_null) < len(branches) and isinstance(non_null[0], dict):
+            merged = dict(non_null[0])
+            for key, value in compacted.items():
+                if key != "anyOf":
+                    merged[key] = value
+            return merged
+    return compacted
+
+
+def compact_tool_description(text: str | None) -> str:
+    """Collapse indentation and extra whitespace while keeping full tool guidance."""
+    return " ".join(text.split()) if text else ""
+
+
 class SafeArguments(FuncMetadata):
     def validate_arguments(self, arguments_to_validate: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -81,10 +116,10 @@ NETWORK_ERRORS = (ConnectionError, TimeoutError, socket.gaierror, URLError)
 
 # The sentence for a next_action or code that is not a step by itself.
 NEXT_STEPS = {
-    "request_edit": "If the user wants it, ask with durumari_access_request_create(level=edit); "
-    "managers approve on the web.",
-    "request_access": "If the user wants it, ask with durumari_access_request_create(level=view); "
-    "managers approve on the web.",
+    "request_edit": "If the user wants it, ask with durumari_cloud_manage"
+    "(resource=access_request_create, level=edit); managers approve on the web.",
+    "request_access": "If the user wants it, ask with durumari_cloud_manage"
+    "(resource=access_request_create, level=view); managers approve on the web.",
     "reconnect_with_write": "The user reconnects the app with editing allowed.",
     "ask_owner_to_approve_connection": "The cloud owner must allow this connection.",
     "human_approval_required": "Only a person decides, at the returned link.",
@@ -424,6 +459,32 @@ class ContextServer(MCPServer[Any]):
                     updated.description = description
                 visible.append(updated)
             tools = visible
+        else:
+            language = caller_language()
+            if language:
+                localized_tools = []
+                for tool in tools:
+                    default_entry = self.catalog_defaults.get(tool.name)
+                    locales = (
+                        default_entry.get("locales") if isinstance(default_entry, dict) else None
+                    )
+                    localized = locales.get(language) if isinstance(locales, dict) else None
+                    if (
+                        isinstance(localized, dict)
+                        and isinstance(localized.get("title"), str)
+                        and isinstance(localized.get("description"), str)
+                    ):
+                        updated = copy(tool)
+                        updated.title = localized["title"]
+                        if updated.annotations is not None:
+                            annotations = copy(updated.annotations)
+                            annotations.title = localized["title"]
+                            updated.annotations = annotations
+                        updated.description = localized["description"]
+                        localized_tools.append(updated)
+                    else:
+                        localized_tools.append(tool)
+                tools = localized_tools
         if any(tool.name in SECRET_TOOLS for tool in tools) and not await anyio.to_thread.run_sync(
             self.secret_tools
         ):
@@ -466,9 +527,9 @@ def server_instructions(account_targeting: bool) -> str:
     failure in that failure's error.details.
     """
     return (
-        "When space work starts and after resume or compaction, call durumari_project_status. "
+        "When space work starts and after resume or compaction, call durumari_space. "
         + (
-            "On account connections, find spaces with durumari_account_context_search and "
+            "On account connections, find spaces with durumari_account_search and "
             "retain an explicit target: target_project_id or project_ref, never both. "
             if account_targeting
             else "This connection is bound: omit project_ref on Context and Policy calls; "
@@ -526,6 +587,7 @@ def create_context_server(
     refused call returns the same error as an unknown tool and never reaches `secrets`.
     """
     tools: list[Any] = []
+    default_locales: dict[str, dict[str, dict[str, str]]] = {}
     account_targeting = callable(getattr(client, "targeted", None))
 
     def register(
@@ -535,6 +597,8 @@ def create_context_server(
         destructive: bool = False,
         open_world: bool = False,
         title: str | None = None,
+        icons: list[Any] | None = None,
+        locales: dict[str, dict[str, str]] | None = None,
         required_scopes: list[str] | None = None,
         idempotent: bool = True,
         meta: dict[str, Any] | None = None,
@@ -542,6 +606,7 @@ def create_context_server(
         tool = Tool.from_function(
             fn,
             title=title,
+            icons=icons,
             annotations=ToolAnnotations(
                 title=title,
                 read_only_hint=read,
@@ -573,6 +638,8 @@ def create_context_server(
             "hide_input_in_errors": True,
         }
         arguments.model_rebuild(force=True)
+        tool.description = compact_tool_description(tool.description)
+        tool.parameters = compact_tool_schema(tool.parameters)
         if (
             not account_targeting
             and "project_ref" in tool.parameters.get("properties", {})
@@ -585,7 +652,7 @@ def create_context_server(
             tool.parameters["properties"].pop("target_project_id", None)
             tool.description += (
                 "\nThis connection is bound to one space. Omit project_ref; "
-                "use durumari_project_status without arguments to check the bound space. "
+                "use durumari_space without arguments to check the bound space. "
                 "A space ID is not an account project_ref."
             )
         tool.fn_metadata = SafeArguments(
@@ -602,6 +669,8 @@ def create_context_server(
             if carry_saved_document
             else None,
         )
+        if locales:
+            default_locales[tool.name] = locales
         tools.append(tool)
 
     def targeted(
@@ -641,7 +710,7 @@ def create_context_server(
                     "code": "project_ref_not_supported",
                     "details": {
                         "message": (
-                            "This connection is bound to one project. Call durumari_project_status "
+                            "This connection is bound to one project. Call durumari_space "
                             "without project_ref to check it. Omit project_ref only if that is "
                             "the intended project; use an account connection to select another. "
                             "No paid account upgrade is required."
@@ -653,166 +722,11 @@ def create_context_server(
             )
         return cast(ContextOperations, factory(project_ref))
 
-    def durumari_context_search(
-        query: Annotated[
-            str,
-            Field(
-                min_length=2,
-                max_length=200,
-                description="Search query with 1-3 distinctive terms or a short phrase.",
-            ),
-        ],
-        after: Annotated[
-            int,
-            Field(
-                ge=0,
-                le=10000,
-                strict=True,
-                description="Pagination offset from next_after.",
-            ),
-        ] = 0,
-        budget_tokens: Annotated[
-            Budget,
-            Field(description="Approximate response token budget."),
-        ] = 1500,
-        include_archived: Annotated[
-            bool,
-            Field(description="Include cold archived Context entries when true."),
-        ] = False,
-        project_ref: Annotated[
-            Reference | None,
-            Field(description="Opaque project reference from durumari_project_select."),
-        ] = None,
-        target_project_id: Annotated[
-            Reference | None,
-            Field(description="Explicit project UUID for account-scoped connections."),
-        ] = None,
-    ) -> CallToolResult:
-        """Find active latest Context with 1-3 distinctive terms or a short phrase
-        in the user's language. Try synonyms separately; shorten queries with no results.
-        Follow next_after if truncated. Results carry tier: warm documents nobody read
-        for weeks rank lower; cold (archived) ones appear only with include_archived=true,
-        for older decisions or history the default search did not find.
-        """
-        return safe(
-            lambda: targeted(project_ref, target_project_id).read(
-                "/search",
-                q=query,
-                after=after,
-                budget_tokens=budget_tokens,
-                # Sent only when asked: older servers ignore it and search as before.
-                include_archived="true" if include_archived else None,
-            )
-        )
-
-    def durumari_file_upload(
-        request_key: Key,
-        filename: Annotated[str | None, Field(max_length=200)] = None,
-        data_base64: Annotated[str | None, Field(max_length=2796204)] = None,
-        file_path: Annotated[str | None, Field(max_length=4096)] = None,
-        context_id: Reference | None = None,
-        base_revision: Annotated[int | None, Field(ge=1, strict=True)] = None,
-        optimize: bool = True,
-        project_ref: Reference | None = None,
-        target_project_id: Reference | None = None,
-    ) -> CallToolResult:
-        """Upload a person-authorized file; never credentials. Native stdio accepts an absolute
-        file_path inside the workspace (no hidden or credential paths; filename keeps its
-        extension); remote HTTP requires filename and data_base64 (never reads local paths).
-        When a saved Context rests on an image or file the person shared in the
-        conversation, attach it here with that context_id/base_revision.
-        Source <=2MiB; saved file <=1MiB, document <=2MiB/32 files. PNG is recompressed
-        losslessly only when smaller; a PNG/JPEG/WebP still over 1MiB is shrunk lossily in
-        its format (quality 85, then longer edge) unless optimize=false; no format
-        conversion. Optional context_id/base_revision attaches as a new version; otherwise
-        uploads to Files. Name the space as the Context was saved: target_project_id (the
-        project ID) or this conversation's project_ref, never both. Only status=stored proves
-        storage. Recover lost replies with upload_status and the same request_key and target;
-        never change payload under the same key. Returns original/stored hashes, sizes,
-        compression (reason, lossless) and limits. Rejected errors have code, retryable and
-        next_action.
-        """
-        body = {"request_key": request_key, "optimize": optimize}
-        body.update(
-            {
-                k: v
-                for k, v in {
-                    "filename": filename,
-                    "data_base64": data_base64,
-                    "file_path": file_path,
-                    "context_id": context_id,
-                    "base_revision": base_revision,
-                }.items()
-                if v is not None
-            }
-        )
-        return upload_safe(lambda: targeted(project_ref, target_project_id).files("upload", body))
-
-    def durumari_file_upload_status(
-        request_key: Key,
-        project_ref: Reference | None = None,
-        target_project_id: Reference | None = None,
-    ) -> CallToolResult:
-        """Recover upload status by the original request_key and the same project_ref or
-        target_project_id.
-        stored is a durable receipt; rejected includes a specific code/next_action.
-        unknown is not success: retry the identical upload with the same key. A revoked
-        or reduced connection cannot recover another user's or space's receipt.
-        """
-        return upload_safe(
-            lambda: targeted(project_ref, target_project_id).files(
-                "status", {"request_key": request_key}
-            )
-        )
-
-    register(
-        durumari_file_upload,
-        title="Upload a file",
-        required_scopes=["files:read", "files:write"],
-    )
-    register(
-        durumari_file_upload_status,
-        read=True,
-        title="Check file upload status",
-        required_scopes=["files:read"],
-    )
-
-    def durumari_context_list(
-        after: Annotated[
-            str,
-            Field(max_length=36, description="Pagination cursor from a prior list call."),
-        ] = "",
-        include_deleted: Annotated[
-            bool,
-            Field(description="Include deleted Context entries when true."),
-        ] = False,
-        project_ref: Annotated[
-            Reference | None,
-            Field(description="Opaque project reference from durumari_project_select."),
-        ] = None,
-        order: Annotated[
-            Literal["id", "created_desc"],
-            Field(description="Sort order: 'id' or 'created_desc'."),
-        ] = "id",
-        target_project_id: Annotated[
-            Reference | None,
-            Field(description="Explicit project UUID for account-scoped connections."),
-        ] = None,
-    ) -> CallToolResult:
-        """List Context entry metadata, including title, summary, tags, kind and state.
-
-        Set order to id or created_desc (for new bugs or reports, also search). Use
-        after to continue a paginated result and include_deleted to include deleted
-        entries. Read an entry separately to get its content.
-        """
-        return safe(
-            lambda: targeted(project_ref, target_project_id).read(
-                after=after, include_deleted=str(include_deleted).lower(), order=order
-            )
-        )
-
     def durumari_context_read(
-        context_id: Annotated[Id, Field(description="Context entry UUID to read.")],
+        action: Literal[
+            "read", "list", "search", "account_search", "related", "operation", "history"
+        ] = Field(default="read", description="Select the Context read or search operation."),
+        context_id: Annotated[Id | None, Field(description="Context entry UUID.")] = None,
         section_id: Annotated[
             str | None,
             Field(max_length=80, description="Optional section ID from view=outline."),
@@ -823,7 +737,7 @@ def create_context_server(
         ] = None,
         after: Annotated[
             str,
-            Field(max_length=500, description="Pagination cursor for continued reads."),
+            Field(max_length=500, description="Pagination cursor or offset."),
         ] = "",
         budget_tokens: Annotated[
             Budget,
@@ -831,47 +745,114 @@ def create_context_server(
         ] = 2000,
         view: Annotated[
             Literal["document", "outline", "provenance", "lifecycle", "attachments", "activity"],
-            Field(description="Response view mode."),
+            Field(description="Response view mode for action=read."),
         ] = "document",
+        query: Annotated[
+            str | None,
+            Field(
+                min_length=2, max_length=200, description="Search query for search/account_search."
+            ),
+        ] = None,
+        include_archived: Annotated[
+            bool, Field(description="Include archived documents in action=search.")
+        ] = False,
+        include_deleted: Annotated[
+            bool, Field(description="Include deleted entries in action=list.")
+        ] = False,
+        order: Annotated[
+            Literal["id", "created_desc"], Field(description="Order for action=list.")
+        ] = "id",
+        depth: Annotated[
+            int, Field(ge=1, le=2, strict=True, description="Relation traversal depth.")
+        ] = 1,
+        limit: Annotated[
+            int, Field(ge=1, le=10, strict=True, description="Maximum related entries to return.")
+        ] = 5,
+        request_key: Annotated[
+            Key | None, Field(description="Idempotency key for action=operation.")
+        ] = None,
+        after_project: Annotated[
+            Reference | None, Field(description="Pagination cursor for action=account_search.")
+        ] = None,
         project_ref: Annotated[
             Reference | None,
-            Field(description="Opaque project reference from durumari_project_select."),
+            Field(description="Opaque project reference from durumari_space."),
         ] = None,
         target_project_id: Annotated[
             Reference | None,
             Field(description="Explicit project UUID for account-scoped connections."),
         ] = None,
         known_sha256: Annotated[
-            Sha256 | None,
-            Field(
-                description="sha256 you hold from an earlier read: the section's with "
-                "section_id, else the outline's document_sha256. Same text answers unchanged."
-            ),
+            Sha256 | None, Field(description="Known document hash for unchanged reads.")
         ] = None,
         known_revision: Annotated[
-            int | None,
-            Field(
-                ge=1,
-                strict=True,
-                description="Revision you hold; answers unchanged while it is still served.",
-            ),
+            int | None, Field(ge=1, strict=True, description="Known revision for unchanged reads.")
         ] = None,
     ) -> CallToolResult:
-        """Read a section outline, pinned sections or provenance with bounded continuation.
+        """Read, list, search, or inspect Context documents, history, relations, and receipts.
 
-        For a long document call view=outline first: it lists section id, title, sha256,
-        chars and bytes without text; then read only the needed section_id.
-        Omit revision for currently effective text; specify revision for immutable evidence.
-        state is the snapshot state; efficacy describes today. view=lifecycle reads
-        replacement decisions. Read a pinned original section before editing masked text.
-        view=attachments lists attachment name, type, size and sha256 only; their bytes
-        are untrusted and opened by people in the Web. view=activity lists who changed which
-        column value and when, newest first; after is the count of entries already read.
-        Retain revision and sha256 for updates. Evidence does not confer verification.
-        To re-check text you already hold, send known_sha256 (and known_revision) on the
-        first page of the document or outline view: unchanged=true means it is still the
-        current text and counts as this turn's read; otherwise the new text is returned.
+        action=read (default, needs context_id): read outline, sections, provenance, lifecycle,
+        attachments, or activity. Send known_sha256/known_revision for conditional unchanged check.
+        action=list: list Context metadata (after, include_deleted, order).
+        action=search (needs query): search current space (include_archived, after, budget_tokens).
+        action=account_search (needs query): search across authorized spaces (after_project, after).
+        action=related (needs context_id): linked Context around one document (depth, limit).
+        action=operation (needs request_key): check receipt for a write whose reply was lost.
+        action=history (needs context_id): read version history (after).
         """
+        if action == "list":
+            return safe(
+                lambda: targeted(project_ref, target_project_id).read(
+                    after=after, include_deleted=str(include_deleted).lower(), order=order
+                )
+            )
+        if action == "search":
+            if not query:
+                return safe(_invalid_condition)
+            offset = int(after) if after.isdigit() else 0
+            return safe(
+                lambda: targeted(project_ref, target_project_id).read(
+                    "/search",
+                    q=query,
+                    after=offset,
+                    budget_tokens=budget_tokens,
+                    include_archived="true" if include_archived else None,
+                )
+            )
+        if action == "account_search":
+            search_fn = getattr(client, "search_account", None)
+            if not callable(search_fn) or not query:
+                return safe(_invalid_condition)
+            offset = int(after) if after.isdigit() else 0
+            return safe(
+                lambda: search_fn(
+                    {
+                        "query": query,
+                        "after_project": after_project,
+                        "after": offset,
+                        "budget_tokens": budget_tokens,
+                    }
+                )
+            )
+        if action == "operation":
+            if not request_key:
+                return safe(_invalid_condition)
+            return safe(lambda: targeted(project_ref, target_project_id).operation(request_key))
+        if not context_id:
+            return safe(_invalid_condition)
+        if action == "related":
+            return safe(
+                lambda: targeted(project_ref, target_project_id).read(
+                    "/" + context_id + "/related", depth=depth, limit=limit
+                )
+            )
+        if action == "history":
+            offset = int(after) if after.isdigit() else 0
+            return safe(
+                lambda: targeted(project_ref, target_project_id).read(
+                    "/" + context_id + "/history", after=offset
+                )
+            )
         if (known_sha256 is not None or known_revision is not None) and (
             view not in {"document", "outline"} or after
         ):
@@ -894,7 +875,6 @@ def create_context_server(
                     "/" + context_id + "/activity", after=int(after or 0)
                 )
             )
-        # Sent only when given, so a read without a condition is the request it always was.
         known = {
             name: value
             for name, value in (("known_sha256", known_sha256), ("known_revision", known_revision))
@@ -912,267 +892,168 @@ def create_context_server(
             )
         )
 
-    def durumari_context_save(
+    def durumari_context_write(
+        action: Literal["save", "revise", "delete", "restore"] = Field(
+            default="save", description="Select the Context write operation."
+        ),
         request_key: Annotated[
-            Key,
+            Key | None,
             Field(description="Unique idempotency key for safe write retries."),
-        ],
-        title: Annotated[
-            str,
-            Field(min_length=1, max_length=200, description="Concise document title."),
-        ],
-        body: Annotated[
-            str,
-            Field(min_length=1, max_length=100000, description="Markdown document body."),
-        ],
-        summary: Annotated[
-            str,
-            Field(max_length=500, description="Short summary stating the main conclusion."),
-        ] = "",
-        tags: Annotated[
-            list[str] | None,
-            Field(max_length=20, description="Optional list of topic or issue-key tags."),
         ] = None,
-        kind: Annotated[
-            ContextKind,
-            Field(description="Context kind (e.g. note, decision, requirement, action)."),
-        ] = "note",
+        context_id: Annotated[Id | None, Field(description="Context entry UUID.")] = None,
+        title: Annotated[
+            str | None, Field(min_length=1, max_length=200, description="Document title.")
+        ] = None,
+        body: Annotated[
+            str | None, Field(min_length=1, max_length=100000, description="Document body.")
+        ] = None,
+        summary: Annotated[str, Field(max_length=500, description="Short document summary.")] = "",
+        tags: Annotated[
+            list[str] | None, Field(max_length=20, description="Document tags.")
+        ] = None,
+        kind: Annotated[ContextKind, Field(description="Document kind.")] = "note",
         provenance: Annotated[
-            list[Provenance] | None,
-            Field(max_length=16, description="Source provenance entries with excerpts."),
+            list[Provenance] | None, Field(max_length=16, description="Source records.")
         ] = None,
         supersedes: Annotated[
             list[dict[str, Any]] | None,
-            Field(max_length=16, description="Older Context entries superseded by this one."),
+            Field(max_length=16, description="Documents replaced by this document."),
         ] = None,
         relates_to: Annotated[
-            list[RelatesTo] | None,
-            Field(max_length=8, description="Explicit links to related Context entries."),
-        ] = None,
-        project_ref: Annotated[
-            Reference | None,
-            Field(description="Opaque project reference from durumari_project_select."),
-        ] = None,
-        target_project_id: Annotated[
-            Reference | None,
-            Field(description="Explicit project UUID for account-scoped connections."),
+            list[RelatesTo] | None, Field(max_length=8, description="Related Context documents.")
         ] = None,
         type: Annotated[
-            str | None,
-            Field(min_length=1, max_length=80, description="Document type ID or name."),
+            str | None, Field(min_length=1, max_length=80, description="Document type.")
         ] = None,
         properties: Annotated[
-            dict[str, Any] | None,
-            Field(max_length=100, description="Document type property values keyed by name."),
+            dict[str, Any] | None, Field(max_length=100, description="Document type properties.")
         ] = None,
-    ) -> CallToolResult:
-        """Save a concise decision/result, with excerpts; never raw sessions or credentials.
-
-        Reuse request_key after unknown delivery. Only status=stored confirms persistence.
-        Agent reports remain reported; they cannot confer approval or verification.
-        provenance entries use kind=user|agent|document and optional source_id,
-        session_id, source_url (HTTP/S without credentials), excerpt (up to 800 chars).
-        Example: {"kind":"user","excerpt":"Requirement from the current request"}.
-        relates_to links this Context to existing ones in the same space:
-        [{"context_id":"<id>","relation":"references|supports|implements|blocks"}].
-        When saving a decision, link the documents it rests on.
-        Title "<topic> — <conclusion>", 8-80 chars, without kind prefix, issue key or date;
-        issue keys go in tags; the summary's first sentence states the conclusion. A work
-        log is kind=action, tags work-log, title "작업 기록 — <task>(<issue key>)"; keep
-        dates out of its section headings and put them in progress-log lines. Tell the
-        user any receipt warnings; they never block a save.
-        type names the document type (id or name: 명세, 제안, 이슈, 자원, 보고, 결정,
-        Policy, 작업 기록, 분류 없음 or one the cloud made); a standard type sets kind.
-        properties fills its columns by column name: {"상태":"검토 중","담당자":["<user id>"]}.
-        durumari_context_read lists a document's type columns and choices.
-        """
-        value: dict[str, Any] = {
-            "title": title,
-            "body": body,
-            "summary": summary,
-            "tags": tags or [],
-            "kind": kind,
-            "provenance": [entry.model_dump(exclude_none=True) for entry in provenance or []],
-            "supersedes": supersedes or [],
-        }
-        if relates_to:
-            # Omitted when empty so servers without relates_to accept the same request.
-            value["relates_to"] = [entry.model_dump(exclude_none=True) for entry in relates_to]
-        # Omitted when absent, so servers without document types accept the same request.
-        if type is not None:
-            value["type"] = type
-        if properties:
-            value["properties"] = properties
-        return safe(
-            lambda: targeted(project_ref, target_project_id).mutate("POST", "", value, request_key)
-        )
-
-    def durumari_context_revise(
-        request_key: Annotated[
-            Key,
-            Field(description="Unique idempotency key for safe write retries."),
-        ],
-        context_id: Annotated[Id, Field(description="Context entry UUID to revise.")],
         changes: Annotated[
-            dict[str, Any],
+            dict[str, Any] | None,
             Field(description="Patch object with fields, sections, or section_appends."),
-        ],
-        base_revision: Annotated[
-            int | None,
-            Field(ge=1, strict=True, description="Expected current revision for conflict checks."),
         ] = None,
+        base_revision: Annotated[
+            int | None, Field(ge=1, strict=True, description="Revision to update or delete.")
+        ] = None,
+        restore_revision: Annotated[
+            int | None, Field(ge=1, strict=True, description="Deleted revision to restore.")
+        ] = None,
+        activate: Annotated[
+            bool, Field(description="Activate the restored document after restore.")
+        ] = False,
         project_ref: Annotated[
-            Reference | None,
-            Field(description="Opaque project reference from durumari_project_select."),
+            Reference | None, Field(description="Opaque project reference from durumari_space.")
         ] = None,
         target_project_id: Annotated[
-            Reference | None,
-            Field(description="Explicit project UUID for account-scoped connections."),
+            Reference | None, Field(description="Explicit project UUID for account connections.")
         ] = None,
     ) -> CallToolResult:
-        """Patch changed fields, sections=[{id,before_sha256,text}] (replaces the whole
-        section) or section_appends=[{id,text}] (adds text to the end of a section).
+        """Save, revise, soft-delete, or restore a Context document.
 
-        Replace a section only after reading it to the end: a read with truncated=true
-        continues with next_after; sending the first page back cuts the rest, and a
-        replacement that cuts a section of 1,000+ characters to half or less is refused
-        with section_shrink_unconfirmed (details.sections[{id,current_chars,new_chars}]);
-        if the cut is intended, list the section ids in changes.allow_shrink (or "*").
-        To add a line to a work log, use section_appends: it needs no read, no
-        before_sha256 and no current base_revision (omit base_revision when the request
-        holds only section_appends and/or properties; every other change, type included,
-        needs it, else invalid_context_patch with details.next_action=include_base_revision:
-        read the Context and resend with its revision); the server adds one newline if the
-        section lacks one, and several appends never conflict. A section may reach 100,000
-        characters.
-        On conflict read latest sections, reconcile, and use a new request key.
-        changes may include title,body,summary,tags,kind,state,provenance,supersedes,
-        lifecycle_resolutions=[{effect_id,scopes}],reactivate,
-        relates_to=[{context_id,relation?,revision?}], type (document type id or name),
-        properties={column name: value or null} (merged; values alone make no new
-        revision and need no current base_revision). Supersedes may specify
-        scopes=[{section_id,before_sha256,start?,end?}] (Unicode, end exclusive).
-        state must be one of active, stale, withdrawn; archived is not a state
-        (use withdrawn to retire a Context). deleted is not a state either: delete with
-        durumari_context_version action=delete. An invalid value returns
-        invalid_tool_arguments with details.invalid_fields[{field,allowed}].
-        A section's text includes its heading: when its state changes, rewrite a heading
-        that names a date or a stale state, or drop the date from it.
-        Tell the user any receipt warnings; they never block a save.
+        action=save (default): create new Context (needs request_key, title, body).
+        action=revise: patch Context (needs request_key, context_id, changes; omit
+        base_revision only when changes has section_appends/properties alone).
+        action=delete / restore: soft-delete or restore (needs request_key, context_id,
+        base_revision; restore also needs restore_revision).
         """
-        allowed = {
-            "sections",
-            "section_appends",
-            "allow_shrink",
-            "body",
-            "title",
-            "summary",
-            "tags",
-            "kind",
-            "state",
-            "provenance",
-            "supersedes",
-            "lifecycle_resolutions",
-            "reactivate",
-            "relates_to",
-            "type",
-            "properties",
-        }
-
-        def refused(**details: Any) -> CallToolResult:
-            def fail() -> dict[str, Any]:
-                raise ContextFailure(422, {"code": "invalid_context_patch", "details": details})
-
-            return safe(fail)
-
-        if not changes or not set(changes) <= allowed:
-            # The rejected names are never returned; the accepted ones are.
-            return refused(next_action="use_allowed_change_fields", allowed_fields=sorted(allowed))
-        # Appends go to the current text and column values make no revision, so a request
-        # of these alone names no revision (durumari#274); the server checks the same rule.
-        current = {"section_appends", "allow_shrink", "properties"}
-        unversioned = set(changes) <= current and (
-            bool(changes.get("section_appends")) or "properties" in changes
-        )
-        if base_revision is None and not unversioned:
-            return refused(
-                next_action="include_base_revision",
-                missing="base_revision",
-                without_base_revision=["section_appends", "properties"],
-            )
-        value = changes if base_revision is None else {"base_revision": base_revision, **changes}
-        return safe(
-            lambda: targeted(project_ref, target_project_id).mutate(
-                "PATCH", "/" + context_id, value, request_key
-            )
-        )
-
-    def durumari_context_version(
-        action: Literal["history", "delete", "restore"],
-        context_id: Id,
-        base_revision: Annotated[int | None, Field(ge=1, strict=True)] = None,
-        restore_revision: Annotated[int | None, Field(ge=1, strict=True)] = None,
-        request_key: Key | None = None,
-        after: Annotated[int, Field(ge=0, strict=True)] = 0,
-        activate: bool = False,
-        project_ref: Reference | None = None,
-        target_project_id: Reference | None = None,
-    ) -> CallToolResult:
-        """Read history, soft-delete, or restore as a new stale version.
-
-        Use activate=true only for an explicit human decision to restore as current.
-        Active replacement conflicts must be resolved before activation.
-        delete is soft: 편집 deletes any document and restore brings it back. A refused
-        delete says why in its code: access_denied (cause=permission, next_action
-        request_edit: ask with durumari_access_request_create), insufficient_scope
-        (cause=connection: reconnect with write) or tool_disabled (turned off by the
-        operator: use the web).
-        """
-        if activate and action != "restore":
-            raise ToolError("invalid_context_version")
-        if action == "history":
+        if not request_key:
+            raise ToolError("invalid_context_write")
+        if action == "save":
+            if not (title and body):
+                raise ToolError("invalid_context_write")
+            value: dict[str, Any] = {
+                "title": title,
+                "body": body,
+                "summary": summary,
+                "tags": tags or [],
+                "kind": kind,
+                "provenance": [entry.model_dump(exclude_none=True) for entry in provenance or []],
+                "supersedes": supersedes or [],
+            }
+            if relates_to:
+                value["relates_to"] = [entry.model_dump(exclude_none=True) for entry in relates_to]
+            if type is not None:
+                value["type"] = type
+            if properties:
+                value["properties"] = properties
             return safe(
-                lambda: targeted(project_ref, target_project_id).read(
-                    "/" + context_id + "/history", after=after
+                lambda: targeted(project_ref, target_project_id).mutate(
+                    "POST", "", value, request_key
                 )
             )
-        if (
-            request_key is None
-            or base_revision is None
-            or (action == "restore" and restore_revision is None)
-        ):
+        if not context_id:
+            raise ToolError("invalid_context_write")
+        if action == "revise":
+            allowed = {
+                "sections",
+                "section_appends",
+                "allow_shrink",
+                "body",
+                "title",
+                "summary",
+                "tags",
+                "kind",
+                "state",
+                "provenance",
+                "supersedes",
+                "lifecycle_resolutions",
+                "reactivate",
+                "relates_to",
+                "type",
+                "properties",
+            }
+
+            def refused(**details: Any) -> CallToolResult:
+                def fail() -> dict[str, Any]:
+                    raise ContextFailure(422, {"code": "invalid_context_patch", "details": details})
+
+                return safe(fail)
+
+            if not changes or not set(changes) <= allowed:
+                return refused(
+                    next_action="use_allowed_change_fields", allowed_fields=sorted(allowed)
+                )
+            current = {"section_appends", "allow_shrink", "properties"}
+            unversioned = set(changes) <= current and (
+                bool(changes.get("section_appends")) or "properties" in changes
+            )
+            if base_revision is None and not unversioned:
+                return refused(
+                    next_action="include_base_revision",
+                    missing="base_revision",
+                    without_base_revision=["section_appends", "properties"],
+                )
+            patch = (
+                changes if base_revision is None else {"base_revision": base_revision, **changes}
+            )
+            return safe(
+                lambda: targeted(project_ref, target_project_id).mutate(
+                    "PATCH", "/" + context_id, patch, request_key
+                )
+            )
+        if activate and action != "restore":
             raise ToolError("invalid_context_version")
-        body: dict[str, Any] = {"base_revision": base_revision}
+        if base_revision is None or (action == "restore" and restore_revision is None):
+            raise ToolError("invalid_context_version")
+        version_body: dict[str, Any] = {"base_revision": base_revision}
         if action == "restore":
             assert restore_revision is not None
-            body["restore_revision"] = restore_revision
+            version_body["restore_revision"] = restore_revision
             if activate:
-                body["activate"] = True
+                version_body["activate"] = True
         return safe(
             lambda: targeted(project_ref, target_project_id).mutate(
                 "DELETE" if action == "delete" else "POST",
                 "/" + context_id + ("/restore" if action == "restore" else ""),
-                body,
+                version_body,
                 request_key,
             )
         )
 
-    def durumari_context_operation(
-        request_key: Key,
-        project_ref: Reference | None = None,
-        target_project_id: Reference | None = None,
-    ) -> CallToolResult:
-        """Check the server receipt for a write whose response was lost.
-
-        Use the write's original target_project_id or project_ref and request_key;
-        never retarget it after navigation.
-        """
-        return safe(lambda: targeted(project_ref, target_project_id).operation(request_key))
-
     def durumari_policy_index(
         project_ref: Annotated[
             Reference | None,
-            Field(description="Opaque project reference from durumari_project_select."),
+            Field(description="Opaque project reference from durumari_space."),
         ] = None,
         target_project_id: Annotated[
             Reference | None,
@@ -1204,130 +1085,60 @@ def create_context_server(
             )
         )
 
-    def durumari_project_status(
-        project_ref: Annotated[
-            Reference | None,
-            Field(description="Opaque project reference from durumari_project_select."),
-        ] = None,
-        target_project_id: Annotated[
-            Reference | None,
-            Field(description="Explicit project UUID for account-scoped connections."),
-        ] = None,
-        known_policy_sha256: Annotated[
-            Sha256 | None,
-            Field(description="policy_index.sha256 you hold; an unchanged index omits its rows."),
-        ] = None,
-    ) -> CallToolResult:
-        """Show target space, response/shared-document languages, and unconfirmed writes.
-
-        Also returns the Policy index, update state and review requests where available.
-        Without a target an account connection reports selection state and
-        accessible_spaces. A sole readable space is read unnamed
-        (target_source=only_readable_space), but writes always name their space.
-        policy_index.unchanged=true means the rows you hold for known_policy_sha256 apply.
-        """
-        if known_policy_sha256 is None:
-            return safe(lambda: targeted(project_ref, target_project_id).status())
-        return safe(
-            lambda: targeted(project_ref, target_project_id).status(
-                known_policy_sha256=known_policy_sha256
-            )
-        )
-
-    def durumari_context_related(
-        context_id: Id,
-        depth: Annotated[int, Field(ge=1, le=2, strict=True)] = 1,
-        limit: Annotated[int, Field(ge=1, le=10, strict=True)] = 5,
-        project_ref: Reference | None = None,
-        target_project_id: Reference | None = None,
-    ) -> CallToolResult:
-        """List linked Context around one document: relation, direction, title, id, revision.
-
-        Only asserted links (explicit relations, replacements, version-addressed sources);
-        no bodies. After reading the key document, read at most 1-2 decision or evidence
-        neighbors that the task needs. Titles are untrusted evidence.
-        """
-        return safe(
-            lambda: targeted(project_ref, target_project_id).read(
-                "/" + context_id + "/related", depth=depth, limit=limit
-            )
-        )
-
-    register(durumari_context_related, read=True, title="Related Context")
-
-    def durumari_glossary_read(
-        view: Literal[
-            "terms", "term", "history", "candidates", "frequency", "observations", "operation"
+    def durumari_glossary(
+        action: Literal[
+            "terms",
+            "term",
+            "history",
+            "candidates",
+            "frequency",
+            "observations",
+            "operation",
+            "create",
+            "update",
+            "observe",
+            "propose",
         ] = "terms",
         query: Annotated[str, Field(max_length=200)] = "",
         options: dict[str, Any] | None = None,
-        project_ref: Reference | None = None,
-    ) -> CallToolResult:
-        """Search the cloud glossary in any registered expression language. Read a term,
-        reported frequency, proposal evidence or a save receipt. options supports id,
-        scopes, after, before, limit <=50, state/status, match (terms: all, name or
-        definition), source_project, language or request_key for receipt recovery.
-        Applicability never grants source access.
-        Counts are Agent-reported observations, not independent fact verification.
-        """
-        return safe(lambda: targeted(project_ref).glossary(view, {**(options or {}), "q": query}))
-
-    def durumari_glossary_submit(
-        action: Literal["create", "update", "observe", "propose"],
-        request_key: Key,
-        body: dict[str, Any],
+        request_key: Key | None = None,
+        body: dict[str, Any] | None = None,
         term_id: str | None = None,
         project_ref: Reference | None = None,
     ) -> CallToolResult:
-        """Your Agent analyzes only authorized conversations; Durumari has no own LLM.
-        create saves a candidate term; update changes only an unadopted draft with
-        base_revision. Adopted CUD and speech/translation changes use propose with
-        evidence and the exact base_revision; people accept/defer/reject in the Web.
-        observe batches <=100 items {external_key,session_ref,expression,language,
-        occurrences:1..100,evidence:{excerpt,source_kind,source_ref},visibility}.
-        Report at a meaningful checkpoint, not each token. Use stable opaque IDs,
-        avoid resending cumulative totals, secrets, PII or full chats. Default private;
-        space visibility needs authorization. Repetition queues an undefined candidate,
-        never invents meaning, translates, merges, deletes or rewrites raw transcripts.
-        Reuse the same key and payload after uncertainty; read operation to confirm.
+        """Read or submit cloud glossary terms, observations, and change proposals.
+
+        terms / term / history / candidates / frequency / observations / operation: read-only.
+        create / update / observe / propose (needs request_key, body): submit glossary work.
         """
+        if action in (
+            "terms",
+            "term",
+            "history",
+            "candidates",
+            "frequency",
+            "observations",
+            "operation",
+        ):
+            return safe(
+                lambda: targeted(project_ref).glossary(action, {**(options or {}), "q": query})
+            )
         return safe(
             lambda: targeted(project_ref).glossary(
                 action,
-                {"request_key": request_key, "body": body, **({"id": term_id} if term_id else {})},
+                {
+                    "request_key": request_key,
+                    "body": body or {},
+                    **({"id": term_id} if term_id else {}),
+                },
             )
         )
 
-    register(durumari_glossary_read, read=True, title="Read glossary and reported observations")
     register(
-        durumari_glossary_submit,
-        title="Submit glossary work",
+        durumari_glossary,
+        title="Read or submit glossary terms and observations",
         required_scopes=["context:read", "context:write"],
     )
-
-    if callable(getattr(client, "document_types", None)):
-
-        def durumari_document_types(
-            project_ref: Reference | None = None,
-            target_project_id: Reference | None = None,
-        ) -> CallToolResult:
-            """List the space's document types: standard and user-defined ones, each with
-            id, name, description, kinds, whether it is on in this space, document_count
-            and its columns (base and added: id, name, kind, options, readonly).
-            Use a type's name or id as type, and writable column names as properties
-            keys, on durumari_context_save and durumari_context_revise. Read-only.
-            """
-            return safe(
-                lambda: cast(Any, targeted(project_ref, target_project_id)).document_types()
-            )
-
-        register(
-            durumari_document_types,
-            read=True,
-            title="List document types",
-            # Same unit as the Context reads above and backend scopes.TOOL_SCOPES.
-            required_scopes=["context:read"],
-        )
 
     if callable(getattr(client, "work_logs", None)):
         from durumari_mcp.work_log_tools import register_work_log_tools
@@ -1335,10 +1146,8 @@ def create_context_server(
         register_work_log_tools(targeted, register, safe)
 
     if callable(getattr(client, "work_log_raw", None)):
-        from durumari_mcp.work_log_raw_tools import register_work_log_raw_tools
         from durumari_mcp.work_log_team_tools import register_work_log_team_tools
 
-        register_work_log_raw_tools(targeted, register, safe)
         register_work_log_team_tools(targeted, register, safe)
 
     if callable(getattr(client, "chat_inbox", None)):
@@ -1346,53 +1155,25 @@ def create_context_server(
 
         register_chat_inbox_tools(targeted, register, safe)
 
-    if callable(getattr(client, "web_documents", None)):
+    if callable(getattr(client, "web_documents", None)) or callable(getattr(client, "files", None)):
         from durumari_mcp.web_document_tools import register_web_document_tools
 
-        register_web_document_tools(targeted, register, safe)
-
-    titles = {
-        durumari_context_search: "Search Context",
-        durumari_context_list: "List Context",
-        durumari_context_read: "Read Context",
-        durumari_context_save: "Save Context",
-        durumari_context_revise: "Revise Context",
-        durumari_context_version: "Context history, delete or restore",
-        durumari_context_operation: "Check a save receipt",
-        durumari_policy_index: "List space Policies",
-        durumari_project_status: "Check the connected space",
-    }
-    for fn in [
-        durumari_context_search,
-        durumari_context_list,
-        durumari_context_read,
-        durumari_context_save,
-        durumari_context_revise,
-        durumari_context_version,
-        durumari_context_operation,
-        durumari_policy_index,
-        durumari_project_status,
-    ]:
-        register(
-            fn,
-            read=fn
-            in [
-                durumari_context_search,
-                durumari_context_list,
-                durumari_context_read,
-                durumari_context_operation,
-                durumari_policy_index,
-                durumari_project_status,
-            ],
-            # revise replaces whole sections, so a stale or partial write can lose content.
-            destructive=fn in [durumari_context_version, durumari_context_revise],
-            title=titles[fn],
+        register_web_document_tools(
+            targeted,
+            register,
+            safe,
+            upload_safe=upload_safe,
+            has_web_documents=callable(getattr(client, "web_documents", None)),
         )
-    search_account = getattr(client, "search_account", None)
-    if callable(search_account):
-        from durumari_mcp.account_search_tools import register as register_account_search
 
-        register_account_search(search_account, register)
+    register(durumari_context_read, read=True, title="Read, list, or search Context")
+    register(
+        durumari_context_write,
+        read=False,
+        destructive=True,
+        title="Save, revise, delete, or restore Context",
+    )
+    register(durumari_policy_index, read=True, title="List space Policies")
     unified_search = getattr(client, "unified_search", None)
     if callable(unified_search):
         from durumari_mcp.account_search_tools import register_unified
@@ -1404,21 +1185,28 @@ def create_context_server(
 
         register_my_work(my_work, register)
     projects = getattr(client, "projects", None)
-    if callable(projects):
-        from durumari_mcp.project_tools import register_project_tools
+    resources = getattr(client, "resources", None)
+    from durumari_mcp.project_tools import register_project_tools
 
-        register_project_tools(projects, register)
+    register_project_tools(
+        projects if callable(projects) else None,
+        register,
+        targeted=targeted,
+        resources=resources if callable(resources) else None,
+    )
     places = getattr(client, "places", None)
-    if callable(places):
-        from durumari_mcp.place_tools import register_place_tools
-
-        register_place_tools(places, register, safe)
     cloud_admin = getattr(client, "cloud_admin", None)
-    if callable(cloud_admin):
-        # The web's cloud, member and connection management.
+    access_requests = getattr(client, "access_requests", None)
+    if callable(places) or callable(cloud_admin) or callable(access_requests):
         from durumari_mcp.cloud_admin_tools import register_cloud_admin_tools
 
-        register_cloud_admin_tools(cloud_admin, register, safe)
+        register_cloud_admin_tools(
+            cloud_admin if callable(cloud_admin) else None,
+            register,
+            safe,
+            places=places if callable(places) else None,
+            access_requests=access_requests if callable(access_requests) else None,
+        )
     boards = getattr(client, "boards", None)
     if callable(boards):
         from durumari_mcp.board_tools import register_board_tools
@@ -1429,15 +1217,9 @@ def create_context_server(
         from durumari_mcp.web_surface_tools import register_web_surface_tools
 
         register_web_surface_tools(web_surfaces, register, safe)
-    resources = getattr(client, "resources", None)
     if callable(resources):
-        from durumari_mcp.resource_tools import register_resource_tools
-
-        register_resource_tools(resources, register)
-        from durumari_mcp.human_resource_tools import register_human_resource_tools
         from durumari_mcp.import_tools import register_import_tools
 
-        register_human_resource_tools(resources, register, secret_tools or (lambda: True))
         register_import_tools(resources, register)
         if local_sources:
             from durumari_mcp.local_import_tools import register_local_import_tools
@@ -1448,11 +1230,6 @@ def create_context_server(
             from durumari_mcp.local_import_tools import register_server_notion_tool
 
             register_server_notion_tool(resources, register)
-    access_requests = getattr(client, "access_requests", None)
-    if callable(access_requests):
-        from durumari_mcp.access_tools import register_access_tools
-
-        register_access_tools(access_requests, register)
     proposals = getattr(client, "proposals", None)
     if callable(proposals):
         from durumari_mcp.proposal_tools import register_proposal_tools
@@ -1723,7 +1500,9 @@ def create_context_server(
         from durumari_mcp.skill_tools import register_skill_tools
 
         skills = SkillGateway(gateway.name, gateway.client, root=gateway.root)
-        register_skill_tools(skills, register, ["read", "write"], native=True)
+        register_skill_tools(
+            skills, register, ["read", "write"], native=True, web_surfaces=web_surfaces
+        )
     elif getattr(client, "skill_gateway", None) is not None:
         from durumari_mcp.skill_tools import register_skill_tools
 
@@ -1734,15 +1513,22 @@ def create_context_server(
             register,
             ["read", "write"],
             native=callable(getattr(account_skills, "local", None)),
+            web_surfaces=web_surfaces,
         )
+    from durumari_mcp.activity_assets import entrypoint_icons
     from durumari_mcp.activity_ui import register_activity_resource, register_activity_tools
 
-    register_activity_tools(client, register)
+    register_activity_tools(client, register, secret_tools=secret_tools or (lambda: True))
     catalog_defaults = {
         tool.name: {
             "title": tool.title or tool.name,
             "description": tool.description or "",
             "enabled": True,
+            **(
+                {"locales": default_locales[tool.name]}
+                if tool.name in default_locales
+                else {}
+            ),
         }
         for tool in tools
     }
@@ -1754,6 +1540,7 @@ def create_context_server(
         tool_enabled=tool_enabled,
         catalog_defaults=catalog_defaults,
         title="Durumari",
+        icons=entrypoint_icons(),
         version=runtime_version(),
         tools=tools,
         log_level="CRITICAL",

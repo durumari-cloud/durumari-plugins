@@ -12,24 +12,10 @@ from durumari_mcp.account_skill_gateway import AccountSkillGateway
 from durumari_mcp.cloud_protocol import create_context_server
 
 READS = {
-    "durumari_skill_list",
     "durumari_skill_read",
-    "durumari_skill_get",
-    "durumari_skill_versions",
-    "durumari_skill_principals",
-    "durumari_skill_share",
-    "durumari_skill_set_required",
-    "durumari_skill_secret_links",
-    "durumari_skill_operation",
 }
 WRITES = {
-    "durumari_skill_import_git",
-    "durumari_skill_publish",
-    "durumari_skill_update",
-    "durumari_skill_select",
-    "durumari_skill_delete",
-    "durumari_skill_link",
-    "durumari_skill_unlink",
+    "durumari_skill_manage",
     "durumari_skill_import_git_checkout",
 }
 LOCAL = {"durumari_skill_install", "durumari_skill_sync_status", "durumari_skill_sync"}
@@ -75,8 +61,8 @@ async def test_account_server_lists_targeted_skill_tools_with_keys_for_writes():
         assert "project_ref" in tools[name].input_schema["properties"], name
     for name in WRITES:
         assert "request_key" in tools[name].input_schema["properties"], name
-    assert tools["durumari_skill_import_git"].annotations.open_world_hint is True
-    assert tools["durumari_skill_publish"].annotations.open_world_hint is False
+    assert tools["durumari_skill_manage"].annotations.open_world_hint is True
+    assert tools["durumari_skill_read"].annotations.open_world_hint is False
     # Team-specific infrastructure tools are not part of the product.
     assert not any(name.endswith("_execute") for name in tools)
 
@@ -86,10 +72,13 @@ async def test_unselected_account_skill_calls_send_nothing(tmp_path):
     fake, client = served(tmp_path)
     server = create_context_server(client)
     for name, arguments in [
-        ("durumari_skill_list", {}),
-        ("durumari_skill_principals", {}),
-        ("durumari_skill_operation", {"request_key": "key"}),
-        ("durumari_skill_delete", {"skill_id": SKILL, "base_revision": 1, "request_key": "k"}),
+        ("durumari_skill_read", {"action": "list"}),
+        ("durumari_skill_read", {"action": "principals"}),
+        ("durumari_skill_manage", {"action": "operation", "request_key": "key"}),
+        (
+            "durumari_skill_manage",
+            {"action": "delete", "skill_id": SKILL, "base_revision": 1, "request_key": "k"},
+        ),
     ]:
         failed, text = await invoke(server, name, **arguments)
         assert failed and "project_selection_required" in text
@@ -100,13 +89,16 @@ async def test_unselected_account_skill_calls_send_nothing(tmp_path):
 async def test_account_reads_and_writes_go_to_the_named_target_only(tmp_path):
     fake, client = served(tmp_path)
     server = create_context_server(client)
-    failed, row = await invoke(server, "durumari_skill_get", skill_id=SKILL, project_ref=REF_A)
+    failed, row = await invoke(
+        server, "durumari_skill_read", action="get", skill_id=SKILL, project_ref=REF_A
+    )
     assert not failed and row["project_id"] == PROJECT
     sent = [call for call in fake.calls if call[0] != "resolve"]
     assert sent[-1][1]["body"]["project_ref"] == REF_A
     failed, text = await invoke(
         server,
-        "durumari_skill_update",
+        "durumari_skill_manage",
+        action="update",
         skill_id=SKILL,
         base_revision=1,
         label="Team",
@@ -115,7 +107,8 @@ async def test_account_reads_and_writes_go_to_the_named_target_only(tmp_path):
     assert failed and "account_skill_request_key_required" in text
     failed, receipt = await invoke(
         server,
-        "durumari_skill_update",
+        "durumari_skill_manage",
+        action="update",
         skill_id=SKILL,
         base_revision=1,
         label="Team",
@@ -126,7 +119,7 @@ async def test_account_reads_and_writes_go_to_the_named_target_only(tmp_path):
     assert fake.calls[-1][0] == "/api/v2/agent/account/skills/mutations"
     assert fake.calls[-1][1]["body"]["project_ref"] == REF_B
     failed, recovered = await invoke(
-        server, "durumari_skill_operation", request_key="label", project_ref=REF_B
+        server, "durumari_skill_manage", action="operation", request_key="label", project_ref=REF_B
     )
     assert not failed and recovered["operation_id"] == receipt["operation_id"]
 
@@ -142,7 +135,11 @@ async def test_account_receipt_from_another_target_is_rejected(tmp_path):
 
     fake.request = request
     failed, text = await invoke(
-        create_context_server(client), "durumari_skill_get", skill_id=SKILL, project_ref=REF_A
+        create_context_server(client),
+        "durumari_skill_read",
+        action="get",
+        skill_id=SKILL,
+        project_ref=REF_A,
     )
     assert failed and "skill_scope_mismatch" in text
 
@@ -165,7 +162,8 @@ async def test_account_settings_link_uses_the_target_projects_web_screen(tmp_pat
     fake.request = request
     failed, link = await invoke(
         create_context_server(client),
-        "durumari_skill_set_required",
+        "durumari_skill_manage",
+        action="set_required",
         skill_id=SKILL,
         required=True,
         project_ref=REF_A,

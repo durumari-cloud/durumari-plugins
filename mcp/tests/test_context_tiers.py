@@ -41,7 +41,10 @@ def test_an_issue_key_term_keeps_that_issues_own_dormant_record():
 async def test_search_tool_asks_for_archived_context_only_when_requested(arguments, sent):
     calls = []
     async with Client(create_context_server(RecordingView("project", calls))) as client:
-        result = await client.call_tool("durumari_context_search", {"query": "결정", **arguments})
+        result = await client.call_tool(
+            "durumari_context_read",
+            {"action": "search", "query": "결정", "budget_tokens": 1500, **arguments},
+        )
     assert not result.is_error
     assert calls == [
         (

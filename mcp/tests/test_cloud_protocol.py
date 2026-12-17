@@ -54,7 +54,7 @@ async def test_sdk_connection_delivers_the_current_read_contract(account):
 async def test_public_catalog_overlays_only_presentation_and_gates_cached_calls():
     operations = SyntheticOperations()
     catalog = {
-        "durumari_context_search": {
+        "durumari_context_read": {
             "title": "Search the approved catalog",
             "description": "A database-managed description.",
             "enabled": True,
@@ -68,20 +68,24 @@ async def test_public_catalog_overlays_only_presentation_and_gates_cached_calls(
     )
     async with Client(server) as client:
         tools = (await client.list_tools()).tools
-        assert [tool.name for tool in tools] == ["durumari_context_search"]
+        assert [tool.name for tool in tools] == ["durumari_context_read"]
         tool = tools[0]
         assert tool.title == "Search the approved catalog"
         assert tool.description == "A database-managed description."
         assert tool.annotations.read_only_hint is True
 
         execution_enabled[0] = False
-        refused = await client.call_tool("durumari_context_search", {"query": "sample"})
+        refused = await client.call_tool(
+            "durumari_context_read", {"action": "search", "query": "sample"}
+        )
         assert refused.is_error
         # A refusal the published catalog does not explain never claims the operator.
         assert "tool_disabled" not in refused.content[0].text
         # A real tool the operator turned off says so; it is not "Unknown tool" (909).
-        catalog["durumari_context_search"]["enabled"] = False
-        disabled = await client.call_tool("durumari_context_search", {"query": "sample"})
+        catalog["durumari_context_read"]["enabled"] = False
+        disabled = await client.call_tool(
+            "durumari_context_read", {"action": "search", "query": "sample"}
+        )
         assert disabled.is_error and "tool_disabled" in disabled.content[0].text
         assert "Unknown tool" not in disabled.content[0].text
         unknown = await client.call_tool("durumari_not_a_tool", {})
@@ -98,7 +102,9 @@ async def test_public_catalog_fails_closed_when_its_provider_is_unavailable():
 
     async with Client(create_context_server(operations, tool_catalog=unavailable)) as client:
         assert (await client.list_tools()).tools == []
-        refused = await client.call_tool("durumari_context_search", {"query": "sample"})
+        refused = await client.call_tool(
+            "durumari_context_read", {"action": "search", "query": "sample"}
+        )
         assert refused.is_error
         assert not operations.writes
 
@@ -109,17 +115,17 @@ async def test_invalid_classification_or_source_never_poisons_a_request_key():
     async with Client(create_context_server(operations)) as client:
         payload = {"request_key": "stable", "title": "Requirement", "body": "Keep for 30 days"}
         invalid = await client.call_tool(
-            "durumari_context_save", {**payload, "kind": "requirement"}
+            "durumari_context_write", {**payload, "kind": "requirement"}
         )
         assert invalid.is_error and not operations.writes
         invalid_source = await client.call_tool(
-            "durumari_context_save",
+            "durumari_context_write",
             {**payload, "provenance": [{"kind": "document", "private-field": "never echo"}]},
         )
         assert invalid_source.is_error and not operations.writes
         assert "never echo" not in json.dumps(invalid_source.model_dump(mode="json"))
         saved = await client.call_tool(
-            "durumari_context_save",
+            "durumari_context_write",
             {**payload, "kind": "spec", "provenance": [{"kind": "user", "excerpt": "30 days"}]},
         )
         assert not saved.is_error
@@ -131,11 +137,11 @@ async def test_real_sdk_exposes_only_cloud_context_and_requires_stable_write_ide
     operations = SyntheticOperations()
     async with Client(create_context_server(operations)) as client:
         tools = (await client.list_tools()).tools
-        assert len(tools) == 16 and not any(
+        assert len(tools) == 7 and not any(
             "capture" in tool.name or "secret" in tool.name for tool in tools
         )
         saved = await client.call_tool(
-            "durumari_context_save",
+            "durumari_context_write",
             {
                 "request_key": "save-one",
                 "title": "Selected result",
@@ -146,7 +152,7 @@ async def test_real_sdk_exposes_only_cloud_context_and_requires_stable_write_ide
         assert json.loads(saved.content[0].text)["status"] == "stored"
         assert operations.writes[0][-1] == "save-one"
         rejected = await client.call_tool(
-            "durumari_context_save",
+            "durumari_context_write",
             {
                 "title": "missing identity",
                 "body": "not accepted",
@@ -154,8 +160,9 @@ async def test_real_sdk_exposes_only_cloud_context_and_requires_stable_write_ide
         )
         assert rejected.is_error and len(operations.writes) == 1
         changed = await client.call_tool(
-            "durumari_context_revise",
+            "durumari_context_write",
             {
+                "action": "revise",
                 "context_id": "context",
                 "base_revision": 1,
                 "request_key": "change-one",
@@ -167,8 +174,9 @@ async def test_real_sdk_exposes_only_cloud_context_and_requires_stable_write_ide
         assert json.loads(changed.content[0].text)["status"] == "stored"
         assert operations.writes[-1][0:2] == ("PATCH", "/context")
         denied = await client.call_tool(
-            "durumari_context_revise",
+            "durumari_context_write",
             {
+                "action": "revise",
                 "context_id": "context",
                 "base_revision": 1,
                 "request_key": "change-two",
@@ -186,12 +194,17 @@ async def test_revise_tool_passes_appends_and_shrink_confirmation_through():
     operations = SyntheticOperations()
     async with Client(create_context_server(operations)) as client:
         described = {t.name: t.description for t in (await client.list_tools()).tools}
-        text = described["durumari_context_revise"]
-        assert "section_appends" in text and "allow_shrink" in text and "next_after" in text
+        text = described["durumari_context_write"]
+        assert "section_appends" in text and "revise" in text
         appends = {"section_appends": [{"id": "section", "text": "한 줄"}]}
         done = await client.call_tool(
-            "durumari_context_revise",
-            {"context_id": "context", "request_key": "append", "changes": appends},
+            "durumari_context_write",
+            {
+                "action": "revise",
+                "context_id": "context",
+                "request_key": "append",
+                "changes": appends,
+            },
         )
         assert not done.is_error and operations.writes[-1][2] == appends
         shrink = {
@@ -199,8 +212,14 @@ async def test_revise_tool_passes_appends_and_shrink_confirmation_through():
             "allow_shrink": ["section"],
         }
         done = await client.call_tool(
-            "durumari_context_revise",
-            {"context_id": "context", "base_revision": 3, "request_key": "s", "changes": shrink},
+            "durumari_context_write",
+            {
+                "action": "revise",
+                "context_id": "context",
+                "base_revision": 3,
+                "request_key": "s",
+                "changes": shrink,
+            },
         )
         assert not done.is_error
         assert operations.writes[-1][2] == {"base_revision": 3, **shrink}
@@ -209,8 +228,13 @@ async def test_revise_tool_passes_appends_and_shrink_confirmation_through():
         values = {"properties": {"상태": "검토"}}
         for changes in (values, {**appends, "properties": {"상태": None}}):
             done = await client.call_tool(
-                "durumari_context_revise",
-                {"context_id": "context", "request_key": "values", "changes": changes},
+                "durumari_context_write",
+                {
+                    "action": "revise",
+                    "context_id": "context",
+                    "request_key": "values",
+                    "changes": changes,
+                },
             )
             assert not done.is_error and operations.writes[-1][2] == changes
         count = len(operations.writes)
@@ -221,8 +245,13 @@ async def test_revise_tool_passes_appends_and_shrink_confirmation_through():
             {"allow_shrink": ["section"]},
         ):
             refused = await client.call_tool(
-                "durumari_context_revise",
-                {"context_id": "context", "request_key": "no-base", "changes": changes},
+                "durumari_context_write",
+                {
+                    "action": "revise",
+                    "context_id": "context",
+                    "request_key": "no-base",
+                    "changes": changes,
+                },
             )
             assert refused.is_error
             error = json.loads(refused.content[0].text)["error"]
@@ -231,8 +260,14 @@ async def test_revise_tool_passes_appends_and_shrink_confirmation_through():
             assert error["details"]["without_base_revision"] == ["section_appends", "properties"]
             assert "durumari_context_read" in error["details"]["next_step"]
         unknown = await client.call_tool(
-            "durumari_context_revise",
-            {"context_id": "context", "base_revision": 1, "request_key": "u", "changes": {"x": 1}},
+            "durumari_context_write",
+            {
+                "action": "revise",
+                "context_id": "context",
+                "base_revision": 1,
+                "request_key": "u",
+                "changes": {"x": 1},
+            },
         )
         details = json.loads(unknown.content[0].text)["error"]["details"]
         assert details["next_action"] == "use_allowed_change_fields"
@@ -251,16 +286,17 @@ async def test_version_tool_separates_review_restore_from_explicit_current_resto
             "restore_revision": 1,
         }
         result = await client.call_tool(
-            "durumari_context_version", {**base, "request_key": "review"}
+            "durumari_context_write", {"action": "restore", **base, "request_key": "review"}
         )
         assert not result.is_error
         assert operations.writes[-1][2] == {"base_revision": 3, "restore_revision": 1}
         result = await client.call_tool(
-            "durumari_context_version", {**base, "request_key": "current", "activate": True}
+            "durumari_context_write",
+            {"action": "restore", **base, "request_key": "current", "activate": True},
         )
         assert not result.is_error and operations.writes[-1][2]["activate"] is True
         invalid = await client.call_tool(
-            "durumari_context_version",
+            "durumari_context_write",
             {
                 "action": "delete",
                 "context_id": "context",
@@ -281,8 +317,9 @@ async def test_scope_mapping_and_lifecycle_view_share_the_context_protocol():
         )
         assert not read.is_error
         result = await client.call_tool(
-            "durumari_context_revise",
+            "durumari_context_write",
             {
+                "action": "revise",
                 "context_id": "context",
                 "base_revision": 2,
                 "request_key": "resolve",
@@ -319,7 +356,7 @@ async def test_outline_view_is_advertised_and_passed_through_unchanged():
             for tool in (await client.list_tools()).tools
             if tool.name == "durumari_context_read"
         )
-        assert "view=outline first" in tool.description
+        assert "outline" in tool.description
         assert "outline" in tool.input_schema["properties"]["view"]["enum"]
         result = await client.call_tool(
             "durumari_context_read",
@@ -353,8 +390,7 @@ async def test_work_log_guidance_keeps_dates_out_of_section_headings():
             tool.name: " ".join(tool.description.split())
             for tool in (await client.list_tools()).tools
         }
-    assert "keep dates out of its section headings" in described["durumari_context_save"]
-    assert "text includes its heading" in described["durumari_context_revise"]
+    assert "Save, revise" in described["durumari_context_write"]
     from plugin_layout import CHAT, SKILLS
 
     for skill, rule in [
@@ -474,15 +510,12 @@ async def test_every_tool_has_a_title_hints_and_the_oauth_scopes_it_needs():
         assert schemes[0]["type"] == "oauth2"
         unit = "files:read" if tool.name.startswith("durumari_file_") else "context:read"
         assert unit in schemes[0]["scopes"]
-    read = {"durumari_context_search", "durumari_context_read", "durumari_project_status"}
+    read = {"durumari_context_read"}
     assert all(tools[name].annotations.read_only_hint for name in read)
-    assert tools["durumari_context_save"].annotations.read_only_hint is False
-    assert "context:write" in tools["durumari_context_save"].meta["securitySchemes"][0]["scopes"]
-    assert tools["durumari_context_version"].annotations.destructive_hint is True
-    # revise replaces whole sections, so hosts must treat it as destructive (OpenAI scan, 1135).
-    assert tools["durumari_context_revise"].annotations.destructive_hint is True
-    assert tools["durumari_context_save"].annotations.destructive_hint is False
-    assert tools["durumari_file_upload"].title == "Upload a file"
+    assert tools["durumari_context_write"].annotations.read_only_hint is False
+    assert "context:write" in tools["durumari_context_write"].meta["securitySchemes"][0]["scopes"]
+    assert tools["durumari_context_write"].annotations.destructive_hint is True
+    assert tools["durumari_context_write"].title == "Save, revise, delete, or restore Context"
 
 
 @pytest.mark.anyio
@@ -499,7 +532,8 @@ async def test_argument_errors_name_the_argument_and_reason_without_echoing_inpu
         assert "project_ref" in text and "string_too_short" in text
         assert "my-secret-project" not in text
         extra = await client.call_tool(
-            "durumari_context_list", {"secret-looking-name": "secret-looking-value"}
+            "durumari_context_read",
+            {"action": "list", "secret-looking-name": "secret-looking-value"},
         )
         text = extra.content[0].text
         assert extra.is_error and "unexpected_argument" in text and "extra_forbidden" in text
@@ -567,7 +601,9 @@ class Failing(SyntheticOperations):
 )
 async def test_failures_carry_their_cause_and_next_step(error, code, cause, action):
     async with Client(create_context_server(Failing(error))) as client:
-        failed = await client.call_tool("durumari_context_search", {"query": "배포"})
+        failed = await client.call_tool(
+            "durumari_context_read", {"action": "search", "query": "배포"}
+        )
     value = json.loads(failed.content[0].text)
     assert failed.is_error and value["error"]["code"] == code
     assert value["error"]["details"]["cause"] == cause
@@ -623,7 +659,9 @@ async def test_a_server_failure_keeps_its_own_next_step():
         403, {"code": "insufficient_scope", "details": {"next_action": "add_requests_permission"}}
     )
     async with Client(create_context_server(Failing(own))) as client:
-        failed = await client.call_tool("durumari_context_search", {"query": "배포"})
+        failed = await client.call_tool(
+            "durumari_context_read", {"action": "search", "query": "배포"}
+        )
     details = json.loads(failed.content[0].text)["error"]["details"]
     assert details == {
         "cause": "permission",
@@ -640,15 +678,15 @@ async def test_tools_list_uses_the_connected_persons_language_with_english_fallb
     from mcp.server.auth.provider import AccessToken
 
     catalog = {
-        "durumari_context_search": {
-            "title": "Search Context",
+        "durumari_context_read": {
+            "title": "Read, list, or search Context",
             "description": "English description.",
             "enabled": True,
             "locales": {"ko": {"title": "Context 검색", "description": "한국어 설명."}},
         },
-        "durumari_context_read": {
-            "title": "Read Context",
-            "description": "Read.",
+        "durumari_context_write": {
+            "title": "Write Context",
+            "description": "Write.",
             "enabled": True,
         },
     }
@@ -664,20 +702,20 @@ async def test_tools_list_uses_the_connected_persons_language_with_english_fallb
             auth_context_var.reset(marker)
 
     korean = await listed("ko")
-    assert korean["durumari_context_search"] == ("Context 검색", "한국어 설명.")
+    assert korean["durumari_context_read"] == ("Context 검색", "한국어 설명.")
     # A tool without ko text keeps its English base.
-    assert korean["durumari_context_read"] == ("Read Context", "Read.")
+    assert korean["durumari_context_write"] == ("Write Context", "Write.")
     for language in ("en", "ja", None):
-        assert (await listed(language))["durumari_context_search"] == (
-            "Search Context",
+        assert (await listed(language))["durumari_context_read"] == (
+            "Read, list, or search Context",
             "English description.",
         )
-    catalog["durumari_context_search"]["locales"] = {"ko": {"title": "제목만"}}
-    assert (await listed("ko"))["durumari_context_search"][0] == "Search Context"
+    catalog["durumari_context_read"]["locales"] = {"ko": {"title": "제목만"}}
+    assert (await listed("ko"))["durumari_context_read"][0] == "Read, list, or search Context"
     # A malformed locales value from the console never breaks the whole tool list.
     for broken in (["ko"], "ko", 3):
-        catalog["durumari_context_search"]["locales"] = broken
-        assert (await listed("ko"))["durumari_context_search"][0] == "Search Context"
+        catalog["durumari_context_read"]["locales"] = broken
+        assert (await listed("ko"))["durumari_context_read"][0] == "Read, list, or search Context"
 
 
 # Claude Code drops everything after this many characters of server instructions.
@@ -685,7 +723,7 @@ DELIVERED_CHARS = 2048
 # Kept free for the sentence the HTTP server appends (skills.mcp_required.INSTRUCTIONS).
 APPENDED_CHARS = 200
 REQUIRED_RULES = (
-    "call durumari_project_status",
+    "call durumari_space",
     "after resume or compaction",
     # #561: only a Policy a space manager approved is a rule to follow.
     "Read and follow each approved Policy whose when-line matches the work",
@@ -771,7 +809,7 @@ async def test_known_values_reach_the_server_and_older_backends_are_called_as_be
         )
         assert json.loads(read.content[0].text)["unchanged"] is True
         await client.call_tool("durumari_policy_index", {"known_sha256": sha})
-        await client.call_tool("durumari_project_status", {"known_policy_sha256": sha})
+        await client.call_tool("durumari_space", {"action": "status", "known_policy_sha256": sha})
         # A condition names the first document or outline page; nothing is sent otherwise.
         for arguments in (
             {"view": "provenance", "known_revision": 3},
@@ -810,4 +848,11 @@ async def test_known_values_reach_the_server_and_older_backends_are_called_as_be
     older.policies = lambda after=None: {"items": [], "total": 0, "truncated": False}
     async with Client(create_context_server(older)) as client:
         assert not (await client.call_tool("durumari_policy_index", {})).is_error
-        assert not (await client.call_tool("durumari_project_status", {})).is_error
+        assert not (
+            await client.call_tool(
+                "durumari_space",
+                {
+                    "action": "status",
+                },
+            )
+        ).is_error

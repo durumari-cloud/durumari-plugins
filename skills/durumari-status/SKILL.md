@@ -27,7 +27,7 @@ python3 <plugin>/scripts/durumari_plugin.py status --workspace <approved work fo
 ```
 
 On Windows use `python` or `py -3` with Python 3.12+; `python3` may be the Microsoft
-Store alias. Inside a connected session `durumari_project_status` gives the same binding
+Store alias. Inside a connected session `durumari_space` action=`status` gives the same binding
 and pending writes without a command.
 
 Report:
@@ -40,7 +40,7 @@ Report:
 | `update.state` | current, update_available, update_required or unknown |
 | reason code | the safe code, in plain words |
 
-Confirm each uncertain write with `durumari_context_operation` using its original key.
+Confirm each uncertain write with `durumari_context_read` action=`operation` using its original key.
 
 ## Per-message related Context level
 
@@ -113,12 +113,12 @@ step only when something needs action. Avoid listing healthy internals.
 ## Examples
 
 User: "두루마리 연결돼 있어?"
-1. Call `durumari_project_status` (or run status).
+1. Call `durumari_space` action=`status` (or run status).
 2. Reply: "이 폴더는 <프로젝트>에 연결되어 있고 확인 대기 저장은 없습니다."
 
 User: "저장 안 된 거 있어?"
 1. Read `pending_writes` and `pending_writes_this_session`.
-2. For each uncertain key, call `durumari_context_operation` with that key.
+2. For each uncertain key, call `durumari_context_read` action=`operation` with that key.
 3. Report which ones are stored and which still wait.
 
 User: "폴더 옮겨도 돼?"

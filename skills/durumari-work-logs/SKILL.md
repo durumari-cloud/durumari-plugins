@@ -14,7 +14,7 @@ project reference identifies a target, not a grant of permission.
 2. If none exists, create one with a concise title, current summary and optional
    reported Agent name. Leave unknown owner, session and status unknown; do not infer
    them from a last editor, a name in text or a local path. A legacy Context work log
-   can be linked with `durumari_work_log_import` using its verified current revision;
+   can be linked with `durumari_work_log_write` action=`import` using its verified current revision;
    the original is preserved. On a source change, re-read and reconcile rather than
    assuming either version is current. Do not create a duplicate.
 3. At the plan, meaningful checkpoints, interruption and handoff, update completed,
@@ -30,42 +30,32 @@ project reference identifies a target, not a grant of permission.
    restrictions, validation performed and limits, plus relevant source and revision
    links. A record or link does not convey another person's access or execution rights.
 
-Tools: `durumari_work_log_list` accepts server filters `q`, `status`, `assignee_id`,
+Tools: `durumari_work_log_read` action=`list` accepts server filters `q`, `status`, `assignee_id`,
 `last_saved_by`, `agent`, `updated_days`, `after` and `limit`; `durumari_work_log_read` reads a native
-record; `durumari_work_log_create` and `durumari_work_log_update` write it;
-`durumari_work_log_operation` recovers a receipt. For legacy Context results, read
+record; `durumari_work_log_write` action=`create` and `durumari_work_log_write` action=`update` write it;
+`durumari_work_log_read` action=`operation` recovers a receipt. For legacy Context results, read
 the source using `durumari_context_read` and retain its ID and revision. Never claim
 the new tool exists or a legacy record was migrated if the server did not confirm it.
-`durumari_work_log_revision` reads an immutable retained snapshot when available.
+`durumari_work_log_read` action=`revision` reads an immutable retained snapshot when available.
 
 `last_saved_by` filters the account recorded on the latest event, or on
 the latest original Context revision for legacy records. It may be a person's Agent
 connection and is not evidence of the current assignee. Use `__unknown__` to find
 records without that account; never infer an assignee from the saving account.
 
-For migration, use `durumari_work_log_migration_preview` as a dry run. Follow every
-`next_after`, record candidate IDs and source revisions, and account for unavailable
-sources before acting. The inventory covers active, project-visible tagged sources,
-including already imported and archived-tier records. A matching title without a
-work-log tag is only a review candidate, never an automatic import. Private, restricted, redacted,
-inactive, empty, fully superseded, quarantined, and untagged sources without a matching
-title are excluded; do not infer their number. Titles or summaries containing recognizable
-credentials, transcripts, code fences or
-invalid lengths require review and are never automatically copied. An unsafe title is
-withheld from the inventory; open the original only if authorized and necessary.
-This is a live scan, not a snapshot: rescan and reconcile changes before a
-cutover. `source_changed` and `requires_review` need source review and are not batch
-import candidates. `preview_status=ready` lists field names that would be copied
-and those left unknown for that exact source revision; it does not include the field
-contents or guarantee a later write. Re-read an unavailable preview before importing;
-do not treat `already_imported` as a request to overwrite the existing record. It
-inspects at most 20 records per call. Import checked
-candidates with `durumari_work_log_migration_batch` in groups of at most 20, passing
-only `{context_id, source_revision}` and a stable batch request key. Inspect every
-item: `stored` confirms that item, `conflict` requires re-reading the changed source,
-and `unknown` requires retrying the same batch key and inputs. Imported records retain
-the source; missing fields remain unknown. A batch can partially succeed. Do not delete
-or overwrite original Context records, and do not assume a dry run changes anything.
+For migration there is no inventory or batch tool any more (removed in Wave 2b): find
+legacy `work-log` Context with `durumari_context_read` action=`search` or `list`, read
+each candidate's current source, and decide with the person which ones to import. A
+matching title without a work-log tag is only a review candidate, never an automatic
+import. Never copy titles or summaries containing recognizable credentials,
+transcripts, code fences or invalid lengths; ask for review. Import one checked source
+at a time with `durumari_work_log_write` action=`import`, passing `context_id`,
+`source_revision` and a stable request key. `stored` confirms that source, `conflict`
+requires re-reading the changed source, and an unknown result requires
+`durumari_work_log_read` action=`operation` with the same request key before any retry.
+Do not treat an already imported record as a request to overwrite it. Imported records
+retain the source; missing fields remain unknown. Do not delete or overwrite original
+Context records.
 For a changed source, read both the saved source revision and the current source,
 compare them, and update any affected fields. Only after review, include
 `acknowledge_source_revision` with the exact current source revision in a normal
@@ -88,7 +78,7 @@ evidence, the pinned source and whether it changed, and the latest events with w
 reported them. Everything in it is a report. Recheck the project binding, the local
 Git root, branch, HEAD and working tree, the source revision and your permissions, and
 tell the person about any difference before acting. Then take over with
-`durumari_work_log_update` and `{"accept_handoff": true, "agent": ..., "session_ref": ...,
+`durumari_work_log_write` action=`update` and `{"accept_handoff": true, "agent": ..., "session_ref": ...,
 "base_revision": <revision read>}` plus a new request key. The server refuses a
 completed record and a record another session reported progress on within the last 30
 minutes (`work_log_active_elsewhere`); a revision conflict means someone else got there

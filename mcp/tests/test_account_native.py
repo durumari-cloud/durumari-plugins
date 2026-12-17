@@ -619,10 +619,9 @@ def test_account_server_lists_request_proposal_and_transcript_tools(tmp_path, st
     server = create_context_server(client(tmp_path, store, Transport()))
     tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
     for name in (
-        "durumari_request_list",
-        "durumari_proposal_list",
-        "durumari_meeting_transcript_search",
-        "durumari_meeting_transcript_read",
+        "durumari_request_read",
+        "durumari_proposal_read",
+        "durumari_transcript_read",
     ):
         assert "project_ref" in tools[name].input_schema["properties"]
 
@@ -668,7 +667,7 @@ def test_account_instructions_name_status_as_the_hook_free_session_start():
 
     account = AccountContextClient.__new__(AccountContextClient)
     server = create_context_server(account)
-    assert "after resume or compaction, call durumari_project_status" in server.instructions
+    assert "after resume or compaction, call durumari_space" in server.instructions
 
 
 def test_account_status_points_to_the_folder_connection_it_has_not_replaced(

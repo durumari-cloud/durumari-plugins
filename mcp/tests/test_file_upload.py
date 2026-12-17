@@ -169,13 +169,20 @@ async def test_mcp_input_and_rejected_status_are_machine_readable():
 
     async with Client(create_context_server(Files())) as client:
         result = await client.call_tool(
-            "durumari_file_upload",
-            {"request_key": "stable", "filename": "notes.txt", "data_base64": "eA=="},
+            "durumari_file_write",
+            {
+                "action": "upload",
+                "request_key": "stable",
+                "filename": "notes.txt",
+                "data_base64": "eA==",
+            },
         )
         assert result.is_error
         value = json.loads(result.content[0].text)
         assert value["error"]["code"] == "upload_file_limit"
-        recovered = await client.call_tool("durumari_file_upload_status", {"request_key": "stable"})
+        recovered = await client.call_tool(
+            "durumari_file_read", {"action": "upload_status", "request_key": "stable"}
+        )
         assert recovered.is_error
 
 
@@ -266,7 +273,8 @@ async def test_refusals_answers_logs_and_sent_receipts_name_no_path_or_content(h
     async with Client(create_context_server(Files())) as client:
         for index, path in enumerate(refused_paths):
             result = await client.call_tool(
-                "durumari_file_upload", {"request_key": f"r{index}", "file_path": path}
+                "durumari_file_write",
+                {"action": "upload", "request_key": f"r{index}", "file_path": path},
             )
             text = result.content[0].text
             assert result.is_error and json.loads(text)["error"]["code"].startswith("upload_")
@@ -276,7 +284,7 @@ async def test_refusals_answers_logs_and_sent_receipts_name_no_path_or_content(h
         for name in ("chart.png", "note.md"):
             path = str(home.workspace / "docs" / name)
             result = await client.call_tool(
-                "durumari_file_upload", {"request_key": name, "file_path": path}
+                "durumari_file_write", {"action": "upload", "request_key": name, "file_path": path}
             )
             assert not result.is_error and json.loads(result.content[0].text)["status"] == "stored"
             stored.append(path)

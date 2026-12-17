@@ -209,4 +209,4 @@ def test_packaged_skill_matches_the_shared_plugin_skill():
         Path(opencode_config.__file__).parent / "examples/skills/durumari-context/SKILL.md"
     ).read_text(encoding="utf-8")
     assert packaged == plugin.read_text(encoding="utf-8")
-    assert "durumari_context_search" in opencode_config.packaged_skill()
+    assert "durumari_context_read" in opencode_config.packaged_skill()

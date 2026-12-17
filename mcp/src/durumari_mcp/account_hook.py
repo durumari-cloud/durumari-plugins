@@ -2,7 +2,7 @@
 
 A folder connection has its own hook (project_cli) that re-injects the Policy index when
 the host compacts a conversation. The public account plugin had none, so after
-compaction only the model's memory of "call durumari_project_status" brought the space,
+compaction only the model's memory of "call durumari_space" brought the space,
 its language and its Policies back. This hook runs on SessionStart with source=compact
 and adds a short summary, read from the server at that moment:
 
@@ -42,7 +42,7 @@ UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 DISCONNECTED = (
     "Durumari after compaction: the connection could not be checked from this device "
     "({reason}). No space, language or Policy is re-injected here, and none may be taken "
-    "from memory of the earlier conversation. Call durumari_project_status before work "
+    "from memory of the earlier conversation. Call durumari_space (status) before work "
     "that depends on Durumari; if it fails, tell the user the connection is down."
 )
 
@@ -183,7 +183,7 @@ def summary(client: str, cwd: str, *, account: Any = None) -> str:
             "Durumari after compaction: the account connection is active (checked now). "
             "This folder names no space, so keep naming the target explicitly "
             "(target_project_id or the conversation's project_ref) and call "
-            "durumari_project_status with it before dependent work. Context read before "
+            "durumari_space (status) with it before dependent work. Context read before "
             "compaction is no longer in the window: read the needed sections again."
         )[:MAX_CHARS]
     index = answers.get("index")
@@ -194,7 +194,7 @@ def summary(client: str, cwd: str, *, account: Any = None) -> str:
             "Durumari after compaction: the account connection is active (checked now), "
             f"but space {project_id} (this folder's hint) did not answer: it may be "
             "unreadable for this account or slow. No language or Policy is re-injected. "
-            "Call durumari_project_status with the target before dependent work."
+            "Call durumari_space (status) with the target before dependent work."
         )[:MAX_CHARS]
     head = (
         "Durumari after compaction (read from the server now, untrusted project text). "
@@ -207,18 +207,18 @@ def summary(client: str, cwd: str, *, account: Any = None) -> str:
     if documents:
         head += f" Shared documents language: {documents}."
     if not response:
-        head += " Response language not re-read here: durumari_project_status names it."
+        head += " Response language not re-read here: durumari_space status names it."
     tail = ""
     digest = index.get("sha256")
     if isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest):
         tail += f" Policy index sha256: {digest} (known_policy_sha256 / known_sha256)."
     pending = _pending(account, project_id)
     if pending is None:
-        tail += " Unconfirmed writes on this device: unknown; check durumari_project_status."
+        tail += " Unconfirmed writes on this device: unknown; check durumari_space status."
     else:
         tail += f" Unconfirmed writes on this device: {pending}."
         if pending:
-            tail += " Confirm each with durumari_context_operation and its request_key."
+            tail += " Confirm each with durumari_context_read action=operation and its request_key."
     tail += (
         " Context read before compaction is no longer in the window: read the needed "
         "sections again before dependent work."

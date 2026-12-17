@@ -51,8 +51,11 @@ async def test_bound_tools_hide_account_reference_and_policy_still_reads():
     ("name", "payload"),
     [
         ("durumari_policy_index", {}),
-        ("durumari_context_search", {"query": "policy"}),
-        ("durumari_context_save", {"request_key": "original", "title": "Result", "body": "Safe"}),
+        ("durumari_context_read", {"action": "search", "query": "policy"}),
+        (
+            "durumari_context_write",
+            {"action": "save", "request_key": "original", "title": "Result", "body": "Safe"},
+        ),
     ],
 )
 async def test_cached_bound_schema_never_silently_ignores_an_explicit_reference(name, payload):
@@ -63,7 +66,7 @@ async def test_cached_bound_schema_never_silently_ignores_an_explicit_reference(
     error = json.loads(result.content[0].text)["error"]
     assert error["code"] == "project_ref_not_supported"
     assert error["details"]["next_action"] == "check_bound_project_and_omit_project_ref"
-    assert "durumari_project_status" in error["details"]["message"]
+    assert "durumari_space" in error["details"]["message"]
     assert error["details"]["retryable"] is False
     assert "account_upgrade_required" not in json.dumps(error)
     assert REF not in json.dumps(error)

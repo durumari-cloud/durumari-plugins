@@ -350,12 +350,13 @@ def test_requirement_accepts_new_and_legacy_kinds_with_optional_env():
         lambda fn, **kw: tools.update({fn.__name__: fn}),
         ["read", "write"],
     )
-    assert "durumari.json" in tools["durumari_skill_publish"].__doc__
-    tools["durumari_skill_publish"](
-        "team",
-        "1.0.0",
-        {"SKILL.md": "public"},
-        [
+    assert "durumari.json" in (Requirement.__doc__ or "")
+    tools["durumari_skill_manage"](
+        action="publish",
+        name="team",
+        version="1.0.0",
+        files={"SKILL.md": "public"},
+        requirements=[
             Requirement(name="cert", kind="file", description="Client cert", env="CLIENT_CERT"),
             Requirement(name="api_token", kind="api_token"),
         ],

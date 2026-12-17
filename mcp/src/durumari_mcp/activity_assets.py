@@ -5,6 +5,33 @@ import json
 import re
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
+
+from mcp.types import Icon
+
+
+@lru_cache(maxsize=1)
+def _entrypoint_icons_cached() -> tuple[Icon, ...]:
+    icons_dir = Path(__file__).parent / "activity_assets" / "icons"
+    themes: tuple[Literal["light", "dark"], ...] = ("light", "dark")
+    result: list[Icon] = []
+    for theme in themes:
+        raw = (icons_dir / f"mari-{theme}.svg").read_bytes()
+        encoded = base64.b64encode(raw).decode("ascii")
+        result.append(
+            Icon(
+                src=f"data:image/svg+xml;base64,{encoded}",
+                mime_type="image/svg+xml",
+                sizes=["20x20"],
+                theme=theme,
+            )
+        )
+    return tuple(result)
+
+
+def entrypoint_icons() -> list[Icon]:
+    """Theme-aware 20x20 Mari brand mark icons for MCP serverInfo and host entrypoints."""
+    return [icon.model_copy() for icon in _entrypoint_icons_cached()]
 
 
 @lru_cache(maxsize=8)

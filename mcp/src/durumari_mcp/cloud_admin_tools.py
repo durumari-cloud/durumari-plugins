@@ -23,267 +23,329 @@ WRITE = ["context:read", "context:write"]
 BILLING = ["billing:read", "billing:write"]
 
 
+ADMIN_TOOLS = {
+    "notifications": "durumari_notifications",
+    "chat_channels": "durumari_chat_channels",
+    "membership": "durumari_cloud_membership",
+    "settings": "durumari_cloud_settings",
+    "member_manage": "durumari_member_manage",
+    "access_requests": "durumari_access_requests",
+    "action_requests": "durumari_action_request_list",
+    "agent_connections": "durumari_agent_connections",
+    "agent_runs": "durumari_agent_runs",
+}
+READ_ADMIN_ACTIONS: dict[str, frozenset[str]] = {
+    "action_requests": frozenset({"list"}),
+    "notifications": frozenset({"list", "summary", "approval_waits"}),
+    "chat_channels": frozenset({"list", "mattermost_list"}),
+    "membership": frozenset({"deleted_clouds", "deleted_spaces", "withdrawal_plan"}),
+    "settings": frozenset(
+        {"icon_read", "usage", "cloud_language", "account_language", "navigation", "dashboard"}
+    ),
+    "member_manage": frozenset({"invitations", "space_invitations", "audit"}),
+    "access_requests": frozenset({"list"}),
+    "agent_connections": frozenset(
+        {"list", "injection", "policy", "requests", "apps", "app", "routing"}
+    ),
+    "agent_runs": frozenset({"list", "read"}),
+}
+
+
 def register_cloud_admin_tools(
-    cloud_admin: Callable[[str, dict[str, Any]], dict[str, Any]],
+    cloud_admin: Callable[[str, dict[str, Any]], dict[str, Any]] | None,
     register: Any,
     safe: Callable[[Callable[[], dict[str, Any]]], CallToolResult],
+    *,
+    places: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
+    access_requests: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> None:
-    def call(tool: str, body: dict[str, Any]) -> CallToolResult:
-        # Each tool passes locals(), which also holds this helper (a free variable).
-        values = {k: v for k, v in body.items() if v is not None and k != "call"}
-        return safe(lambda: cloud_admin(tool, values))
+    from mcp.server.mcpserver.exceptions import ToolError
 
-    def durumari_notifications(
-        action: Literal["list", "summary", "read", "read_all", "approval_waits"] = "list",
-        request_key: Key | None = None,
-        notification_id: Id | None = None,
-        read: bool | None = None,
-        before: str | None = None,
-        after: Annotated[str, Field(max_length=36)] | None = None,
-        limit: Annotated[int, Field(ge=1, le=100)] | None = None,
-        filter: Literal["all", "unread"] | None = None,
-    ) -> CallToolResult:
-        """Your notification inbox: list (after, limit, filter), summary (unread counts),
-        read (notification_id, read=false marks unread), read_all (before, ISO time), or
-        approval_waits (executions on your computers waiting for your approval: the space
-        and work log to open, never what is asked). Marking needs request_key."""
-        return call("durumari_notifications", locals())
+    def clean(body: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in body.items() if v is not None}
 
-    def durumari_chat_channels(
-        action: Literal[
-            "list",
-            "connect",
-            "control",
-            "mattermost_list",
-            "mattermost_register",
-            "mattermost_revoke",
-        ],
-        space_id: Id,
-        channel_id: Annotated[str, Field(max_length=200)] | None = None,
-        binding_id: Id | None = None,
-        control: Literal["pause", "resume", "remove"] | None = None,
-        revision: Annotated[int, Field(ge=0)] | None = None,
-        token: Annotated[str, Field(min_length=1, max_length=200)] | None = None,
-        server_origin: Annotated[str, Field(max_length=300)] | None = None,
-        command_id: Id | None = None,
-    ) -> CallToolResult:
-        """Chat channels that feed one space's chat inbox, and that space's Mattermost
-        slash commands. Reads: list, mattermost_list. Changes: connect (channel_id) links
-        a channel and checks it on the chat server; control (binding_id, control,
-        revision) pauses, resumes or removes a link; mattermost_register stores a slash
-        command's token and server_origin that the person gave; mattermost_revoke
-        (command_id) deletes a command and its account links. A removed link or revoked
-        command has to be set up again. Connecting and controlling channels needs a space
-        owner."""
-        return call("durumari_chat_channels", locals())
+    def merged(base: dict[str, Any], params: dict[str, Any] | None) -> dict[str, Any]:
+        out = clean(base)
+        if params:
+            out.update(clean(params))
+        return out
 
-    def durumari_cloud_membership(
-        action: Literal["deleted_clouds", "deleted_spaces", "leave", "withdrawal_plan", "withdraw"],
-        cloud_id: Id | None = None,
-    ) -> CallToolResult:
-        """Deleted clouds you can restore, a cloud's deleted spaces (cloud_id), leaving a
-        cloud (cloud_id; only when the person asked), what withdrawing would remove, or
-        withdraw: that answers with the web page where the person withdraws after signing
-        in again."""
-        return call("durumari_cloud_membership", locals())
+    if callable(places) or callable(cloud_admin):
 
-    def durumari_cloud_settings(
-        action: Literal[
-            "icon_upload",
-            "icon_read",
-            "usage",
-            "usage_refresh",
-            "cloud_language",
-            "cloud_language_set",
-            "account_language",
-            "account_language_set",
-            "navigation",
-            "navigation_set",
-            "dashboard",
-            "dashboard_set",
-            "profile_update",
-        ],
-        cloud_id: Id | None = None,
-        image_base64: Annotated[str, Field(max_length=1_400_000)] | None = None,
-        days: Annotated[int, Field(ge=1, le=366)] | None = None,
-        default_language: Literal["ko", "en"] | None = None,
-        preferred_language: Literal["ko", "en"] | None = None,
-        kind: Literal["tabs", "groups", "collapsed", "clouds", "spaces"] | None = None,
-        scope: Annotated[str, Field(max_length=128)] | None = None,
-        order: list[str] | None = None,
-        expected_revision: Annotated[int, Field(ge=0)] | None = None,
-        widgets: list[dict[str, Any]] | None = None,
-        display_name: Annotated[str, Field(min_length=1, max_length=80)] | None = None,
-    ) -> CallToolResult:
-        """Cloud icon (icon_upload with image_base64 → upload_id; icon_read), usage and
-        usage_refresh (cloud owner; days), the cloud's language, your account language,
-        sidebar order (navigation: kind, scope, order, expected_revision), the cloud
-        dashboard layout (dashboard: cloud_id, widgets, expected_revision) and your display
-        name (profile_update)."""
-        return call("durumari_cloud_settings", locals())
+        def durumari_cloud_read(
+            resource: Literal[
+                "members",
+                "permissions",
+                "action_status",
+                "action_requests",
+                "notifications",
+                "chat_channels",
+                "membership",
+                "settings",
+                "member_manage",
+                "access_requests",
+                "agent_connections",
+                "agent_runs",
+            ],
+            action: str | None = None,
+            cloud_id: Id | None = None,
+            space_id: Id | None = None,
+            request_id: Id | None = None,
+            view: Literal["grants", "groups", "effective"] | None = None,
+            target_type: Literal["cloud", "space"] | None = None,
+            target_id: Id | None = None,
+            user_id: Id | None = None,
+            params: dict[str, Any] | None = None,
+        ) -> CallToolResult:
+            """Read cloud/space members, permissions, action status, notifications, settings,
+            invitations, access requests, agent connections, or agent runs."""
+            if resource == "members":
+                if not callable(places):
+                    raise ToolError("tool_unavailable")
+                return safe(
+                    lambda: places(
+                        "members",
+                        merged({"cloud_id": cloud_id, "space_id": space_id}, params),
+                    )
+                )
+            if resource == "permissions":
+                if not callable(places) or cloud_id is None:
+                    raise ToolError("invalid_tool_arguments")
+                return safe(
+                    lambda: places(
+                        "permissions",
+                        merged(
+                            {
+                                "cloud_id": cloud_id,
+                                "view": None if view in (None, "grants") else view,
+                                "target_type": target_type,
+                                "target_id": target_id,
+                                "user_id": user_id,
+                            },
+                            params,
+                        ),
+                    )
+                )
+            if resource == "action_status":
+                if not callable(places) or request_id is None:
+                    raise ToolError("invalid_tool_arguments")
+                return safe(
+                    lambda: places("action_status", merged({"request_id": request_id}, params))
+                )
+            if not callable(cloud_admin):
+                raise ToolError("tool_unavailable")
+            act = action or (
+                "list"
+                if resource in READ_ADMIN_ACTIONS and "list" in READ_ADMIN_ACTIONS[resource]
+                else None
+            )
+            if act is None or act not in READ_ADMIN_ACTIONS[resource]:
+                raise ToolError("invalid_tool_arguments")
+            body = merged(
+                {"action": act, "cloud_id": cloud_id, "space_id": space_id},
+                params,
+            )
+            return safe(lambda: cloud_admin(ADMIN_TOOLS[resource], body))
 
-    def durumari_member_manage(
-        action: Literal[
-            "invitations",
-            "invite",
-            "invitation_resend",
-            "invitation_revoke",
-            "space_invitations",
-            "space_invite",
-            "space_invitation_revoke",
-            "space_invitation_retry",
-            "aliases",
-            "groups",
-            "audit",
-            "activate_permissions",
-            "everyone_view_all",
-        ],
-        cloud_id: Id | None = None,
-        space_id: Id | None = None,
-        request_key: Key | None = None,
-        invitation_id: Id | None = None,
-        invitation: dict[str, Any] | None = None,
-        send_email: bool | None = None,
-        user_id: Id | None = None,
-        aliases: list[str] | None = None,
-        group_ids: list[Id] | None = None,
-        space_ids: list[Id] | None = None,
-    ) -> CallToolResult:
-        """Invitations, member aliases and permission changes. Reads: invitations (cloud),
-        space_invitations, audit. Direct: invitation_revoke, space_invitation_revoke,
-        space_invitation_retry, aliases (user_id, aliases). Asked for a person's web
-        approval (request_key; answers human_approval_required with approval_url): invite
-        (cloud_id, invitation={email, role, group_ids, grants}), space_invite (space_id,
-        invitation={email, role, access}), invitation_resend, groups (user_id, group_ids),
-        activate_permissions, everyone_view_all (space_ids). Roles, removal, groups and
-        grants: durumari_action_request."""
-        return call("durumari_member_manage", locals())
+        register(
+            durumari_cloud_read,
+            read=True,
+            title="Read cloud, members, and settings",
+            required_scopes=READ,
+        )
 
-    def durumari_access_requests(
-        action: Literal["list", "approve", "deny"] = "list",
-        scope: Literal["incoming", "sent"] | None = None,
-        request_id: Id | None = None,
-        request_key: Key | None = None,
-    ) -> CallToolResult:
-        """Requests for view or edit access in spaces: list (incoming to decide, or sent),
-        deny (request_id), or approve, which is asked for the cloud owner's web approval
-        (request_key; answers human_approval_required)."""
-        return call("durumari_access_requests", locals())
+    if callable(places) or callable(cloud_admin) or callable(access_requests):
 
-    def durumari_action_request_list() -> CallToolResult:
-        """Open execution requests waiting for approval in clouds you own."""
-        return call("durumari_action_request_list", {"action": "list"})
+        def durumari_cloud_manage(
+            resource: Literal[
+                "cloud",
+                "space",
+                "action_request",
+                "access_request_create",
+                "notifications",
+                "chat_channels",
+                "membership",
+                "settings",
+                "member_manage",
+                "access_requests",
+                "agent_connections",
+                "agent_runs",
+            ],
+            action: str,
+            request_key: Key | None = None,
+            cloud_id: Id | None = None,
+            space_id: Id | None = None,
+            target_id: Id | None = None,
+            name: Annotated[str, Field(min_length=1, max_length=80)] | None = None,
+            expected_name: Annotated[str, Field(min_length=1, max_length=80)] | None = None,
+            default_language: Literal["ko", "en"] | None = None,
+            default_space_name: Annotated[str, Field(min_length=1, max_length=80)] | None = None,
+            level: Literal["view", "edit"] | None = None,
+            project_id: Id | None = None,
+            note: Annotated[str, Field(max_length=500)] | None = None,
+            params: dict[str, Any] | None = None,
+        ) -> CallToolResult:
+            """Create/rename/restore clouds or spaces, request web-approved actions or access,
+            or manage notifications, chat channels, membership, settings, members, and agents."""
+            if resource == "access_request_create":
+                if not callable(access_requests) or level is None:
+                    raise ToolError("invalid_tool_arguments")
+                return safe(
+                    lambda: access_requests(
+                        merged({"level": level, "project_id": project_id, "note": note}, params)
+                    )
+                )
+            if resource == "cloud":
+                if not callable(places):
+                    raise ToolError("tool_unavailable")
+                if action == "create":
+                    return safe(
+                        lambda: places(
+                            "create_cloud",
+                            merged(
+                                {
+                                    "request_key": request_key,
+                                    "name": name,
+                                    "default_language": default_language or "ko",
+                                    "default_space_name": default_space_name,
+                                },
+                                params,
+                            ),
+                        )
+                    )
+                if action == "rename":
+                    return safe(
+                        lambda: places(
+                            "rename_cloud",
+                            merged(
+                                {
+                                    "cloud_id": cloud_id,
+                                    "name": name,
+                                    "expected_name": expected_name,
+                                },
+                                params,
+                            ),
+                        )
+                    )
+                if action == "restore":
+                    return safe(
+                        lambda: places("restore_cloud", merged({"cloud_id": cloud_id}, params))
+                    )
+                raise ToolError("invalid_tool_arguments")
+            if resource == "space":
+                if not callable(places):
+                    raise ToolError("tool_unavailable")
+                if action == "create":
+                    return safe(
+                        lambda: places(
+                            "create_space",
+                            merged(
+                                {
+                                    "request_key": request_key,
+                                    "cloud_id": cloud_id,
+                                    "name": name,
+                                },
+                                params,
+                            ),
+                        )
+                    )
+                if action == "rename":
+                    return safe(
+                        lambda: places(
+                            "rename_space",
+                            merged(
+                                {
+                                    "space_id": space_id,
+                                    "name": name,
+                                    "expected_name": expected_name,
+                                },
+                                params,
+                            ),
+                        )
+                    )
+                if action == "restore":
+                    return safe(
+                        lambda: places("restore_space", merged({"space_id": space_id}, params))
+                    )
+                raise ToolError("invalid_tool_arguments")
+            if resource == "action_request":
+                if not callable(places):
+                    raise ToolError("tool_unavailable")
+                return safe(
+                    lambda: places(
+                        "request_action",
+                        clean(
+                            {
+                                "request_key": request_key,
+                                "action": action,
+                                "target_id": target_id,
+                                "params": params,
+                            }
+                        ),
+                    )
+                )
+            if not callable(cloud_admin):
+                raise ToolError("tool_unavailable")
+            body = merged(
+                {
+                    "action": action,
+                    "request_key": request_key,
+                    "cloud_id": cloud_id,
+                    "space_id": space_id,
+                },
+                params,
+            )
+            return safe(lambda: cloud_admin(ADMIN_TOOLS[resource], body))
 
-    def durumari_agent_connections(
-        action: Literal[
-            "list", "injection", "injection_set", "policy", "policy_set", "requests", "apps",
-            "app", "routing",
-        ],
-        space_id: Id | None = None,
-        cloud_id: Id | None = None,
-        after: Annotated[str, Field(max_length=128)] | None = None,
-        depth: Literal["off", "light", "normal", "deep"] | None = None,
-        request_key: Key | None = None,
-        mode: Literal["auto", "approval", "blocked"] | None = None,
-        approvers: list[dict[str, Any]] | None = None,
-        state: Literal["pending", "approved", "denied"] | None = None,
-        family: Annotated[str, Field(max_length=40)] | None = None,
-    ) -> CallToolResult:
-        """Agent connections: a space's connections (list) and Context injection depth
-        (injection, injection_set), a cloud's connection policy (policy; policy_set with
-        mode and approvers is asked for the owner's web approval), connection requests
-        (requests: state, space_id), your connected apps (apps, app with family), and the
-        routing table the desktop app chooses an agent and model with (routing)."""
-        return call("durumari_agent_connections", locals())
+        register(
+            durumari_cloud_manage,
+            title="Manage clouds, spaces, and members",
+            required_scopes=WRITE,
+            destructive=True,
+            open_world=True,
+        )
 
-    def durumari_agent_runs(
-        action: Literal["list", "read", "stop", "remove"],
-        space_id: Id | None = None,
-        run_id: Id | None = None,
-        limit: Annotated[int, Field(ge=1, le=50)] | None = None,
-    ) -> CallToolResult:
-        """Your Agent runs: list a space's runs, read, stop or remove one (run_id)."""
-        return call("durumari_agent_runs", locals())
+    if callable(cloud_admin):
 
-    def durumari_billing(
-        action: Literal["plan", "cloud_plan", "vapor", "propose", "proposal", "settings"],
-        cloud_id: Id | None = None,
-        change: Literal["checkout", "cancel", "resume", "seats", "change_plan"] | None = None,
-        target: Literal["account", "cloud"] | None = None,
-        plan: Literal["plus", "pro", "team"] | None = None,
-        interval: Literal["month", "year"] | None = None,
-        seats: Annotated[int, Field(ge=5, le=10_000)] | None = None,
-        trial: bool | None = None,
-        proposal_id: Id | None = None,
-        request_key: Key | None = None,
-    ) -> CallToolResult:
-        """Plans and billing for your account or a cloud (cloud_id).
-        Reads: plan, cloud_plan, vapor, proposal (proposal_id), and settings, which returns
-        the web page for the payment method and invoices. propose (change: checkout,
-        cancel, resume, seats or change_plan; target; plan, interval, seats, trial;
-        request_key) asks the payment provider for a price and stores a proposal with
-        confirm_url. It does not charge, cancel or change a plan: only the paying person
-        does that on the confirm_url page after checking the amount."""
-        return call("durumari_billing", locals())
+        def durumari_billing(
+            action: Literal["plan", "cloud_plan", "vapor", "propose", "proposal", "settings"],
+            cloud_id: Id | None = None,
+            change: Literal["checkout", "cancel", "resume", "seats", "change_plan"] | None = None,
+            target: Literal["account", "cloud"] | None = None,
+            plan: Literal["plus", "pro", "team"] | None = None,
+            interval: Literal["month", "year"] | None = None,
+            seats: Annotated[int, Field(ge=5, le=10_000)] | None = None,
+            trial: bool | None = None,
+            proposal_id: Id | None = None,
+            request_key: Key | None = None,
+        ) -> CallToolResult:
+            """Plans and billing for your account or a cloud (cloud_id).
+            Reads: plan, cloud_plan, vapor, proposal (proposal_id), and settings, which returns
+            the web page for the payment method and invoices. propose (change: checkout,
+            cancel, resume, seats or change_plan; target; plan, interval, seats, trial;
+            request_key) asks the payment provider for a price and stores a proposal with
+            confirm_url. It does not charge, cancel or change a plan: only the paying person
+            does that on the confirm_url page after checking the amount."""
+            body = clean(
+                {
+                    "action": action,
+                    "cloud_id": cloud_id,
+                    "change": change,
+                    "target": target,
+                    "plan": plan,
+                    "interval": interval,
+                    "seats": seats,
+                    "trial": trial,
+                    "proposal_id": proposal_id,
+                    "request_key": request_key,
+                }
+            )
+            return safe(lambda: cloud_admin("durumari_billing", body))
 
-    register(durumari_notifications, title="Notification inbox", required_scopes=WRITE)
-    # Hints name each tool's riskiest action, also when a person completes it on the web.
-    # control=remove ends a channel binding and mattermost_revoke deletes the command's
-    # account links; connect probes the Mattermost server for the channel (an outside system).
-    register(
-        durumari_chat_channels,
-        title="Chat channels and Mattermost",
-        required_scopes=WRITE,
-        destructive=True,
-        open_world=True,
-    )
-    register(
-        durumari_cloud_membership,
-        title="Deleted lists, leaving and withdrawal",
-        required_scopes=WRITE,
-        destructive=True,
-    )
-    # The cloud's language, dashboard and a member's display name change what others see.
-    register(
-        durumari_cloud_settings,
-        title="Cloud and account settings",
-        required_scopes=WRITE,
-        destructive=True,
-    )
-    # invitation_revoke and space_invitation_revoke cancel invitations, aliases replaces a
-    # member's aliases; space_invitation_retry mails an invitation to an outside address.
-    register(
-        durumari_member_manage,
-        title="Invitations and permission changes",
-        required_scopes=WRITE,
-        destructive=True,
-        open_world=True,
-    )
-    # approve grants another person access (after the owner's web approval); deny is final.
-    register(
-        durumari_access_requests,
-        title="Review access requests",
-        required_scopes=WRITE,
-        destructive=True,
-    )
-    register(
-        durumari_action_request_list, read=True, title="List open execution requests"
-    )
-    # injection_set and policy_set replace a space's or cloud's settings for every member.
-    register(
-        durumari_agent_connections,
-        title="Agent connection settings",
-        required_scopes=WRITE,
-        destructive=True,
-    )
-    register(
-        durumari_agent_runs, title="Agent runs", required_scopes=WRITE, destructive=True
-    )
-    # propose prices a plan change with the payment provider; the person pays on the web.
-    register(
-        durumari_billing,
-        title="Plans and billing",
-        required_scopes=BILLING,
-        destructive=True,
-        open_world=True,
-    )
+        register(
+            durumari_billing,
+            title="Plans and billing",
+            required_scopes=BILLING,
+            destructive=True,
+            open_world=True,
+        )

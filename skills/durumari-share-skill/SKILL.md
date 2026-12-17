@@ -13,8 +13,8 @@ Durumari MCP. Each step below is a Durumari MCP tool call; the web 공용 스킬
 the `durumari-mcp project-skills` CLI do the same. Do not drive the web screen for
 these steps.
 
-Before any change, read the current state with `durumari_skill_get` (or
-`durumari_skill_list`) and pass its `revision` and `policy_revision`. After a lost
+Before any change, read the current state with `durumari_skill_read` action=`get` (or
+`durumari_skill_read` action=`list`) and pass its `revision` and `policy_revision`. After a lost
 reply, read again before retrying; never guess a revision.
 
 ## Register or publish a version
@@ -23,8 +23,8 @@ reply, read again before retrying; never guess a revision.
 2. Keep secret values out of SKILL.md, references, scripts, Context, chat, logs and
    reports. Replace each value with a named slot (for example `api_token`).
 3. Choose the source:
-   - Local files: `durumari_skill_publish(name, version, files, requirements)`.
-   - Public Git (GitHub, GitLab): `durumari_skill_import_git(repository_url, version,
+   - Local files: `durumari_skill_manage(action="publish", name, version, files, requirements)`.
+   - Public Git (GitHub, GitLab): `durumari_skill_manage(action="import_git", repository_url, version,
      path, ref, requirements)` with the HTTPS repository root, the Skill folder and a
      branch, tag or commit. The server pins the commit and records the source.
    - Private Git: the user prepares a checkout with their own Git login, then
@@ -32,22 +32,22 @@ reply, read again before retrying; never guess a revision.
      checkout_path)`. Only committed files are read; hooks and scripts never run.
    Never put credentials in a URL, argument or file.
 4. Versions are immutable. Repeating the exact bundle is safe; changed content needs a
-   new version. To make a new version current, call `durumari_skill_select`.
-5. Label and tags: `durumari_skill_update`. Published versions:
-   `durumari_skill_versions`.
+   new version. To make a new version current, call `durumari_skill_manage` action=`select`.
+5. Label and tags: `durumari_skill_manage` action=`update`. Published versions:
+   `durumari_skill_read` action=`versions`.
 
 ## Permissions and required Skills
 
 Agents never change who may use a Skill. Permission and required changes need the
 person's password in the browser, so a prompt cannot widen access.
 
-1. `durumari_skill_principals` lists project members and groups by id and name.
-2. `durumari_skill_share(skill_id, principal_type, principal_id, permissions)` (or
-   `read_policy`) and `durumari_skill_set_required(skill_id, required)` change nothing.
+1. `durumari_skill_read` action=`principals` lists project members and groups by id and name.
+2. `durumari_skill_manage(action="share", skill_id, principal_type, principal_id, permissions)` (or
+   `read_policy`) and `durumari_skill_manage(action="set_required", skill_id, required)` change nothing.
    They return the Skill's settings link (`url`) with the requested change.
 3. Give the user that link and the requested change. They complete it in the browser
    after re-entering their password; only the project owner can mark a Skill required.
-4. Afterwards, read `durumari_skill_get` again to confirm the new state.
+4. Afterwards, read `durumari_skill_read` action=`get` again to confirm the new state.
 
 Skill permissions never grant use of a secret value. Secret use needs the secret
 owner's grant and an approved device.
@@ -57,9 +57,9 @@ owner's grant and an approved device.
 1. The value is registered in the 비밀값 view or with durumari-secrets, encrypted and
    never shown again. Never ask for or paste the value here.
 2. `durumari_secret_list` finds the secret's id and revisions.
-3. `durumari_skill_link(skill_id, secret_id, base_revision, secret_revision,
-   secret_policy_revision, slot)` links it to a slot. `durumari_skill_secret_links`
-   shows links; `durumari_skill_unlink` removes one without deleting the value.
+3. `durumari_skill_manage(action="link", skill_id, secret_id, base_revision, secret_revision,
+   secret_policy_revision, slot)` links it to a slot. `durumari_skill_read` action=`secret_links`
+   shows links; `durumari_skill_manage` action=`unlink` removes one without deleting the value.
 
 ## Install on this device
 
@@ -90,7 +90,7 @@ personal key.
 
 ## Removing
 
-- A Skill: `durumari_skill_delete(skill_id, base_revision)` after the user confirms.
+- A Skill: `durumari_skill_manage(action="delete", skill_id, base_revision)` after the user confirms.
 - Local credentials: `durumari-mcp project-device forget --skill <skill-name>`.
   Revoking provider tokens and SSH registrations is separate; Durumari revocation does
   not recall values already delivered or provider sessions.
@@ -120,8 +120,8 @@ User: "내 배포 스킬을 팀에 공유하고 싶어."
 
 User: "이 GitHub 저장소의 skills/deploy를 공용 스킬로 등록하고 백엔드 그룹만 쓰게 해 줘."
 1. Import with the HTTPS root, path `skills/deploy` and the ref the user names.
-2. Find the group with `durumari_skill_principals`, then give the user the settings
-   link from `durumari_skill_share` to grant `read` and restrict the read policy.
+2. Find the group with `durumari_skill_read` action=`principals`, then give the user the settings
+   link from `durumari_skill_manage` action=`share` to grant `read` and restrict the read policy.
 
 User: "팀 공용 스킬 설치해 줘."
 1. Ask which Skill.

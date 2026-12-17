@@ -10,7 +10,6 @@ from durumari_mcp.cloud_protocol import create_context_server
 REF = "11111111-1111-1111-1111-111111111111"
 ID = "22222222-2222-2222-2222-222222222222"
 RESOURCE_TOOLS = {
-    "durumari_context_browser",
     "durumari_resource_status",
 }
 
@@ -33,8 +32,13 @@ class Operations:
 @pytest.mark.parametrize(
     ("name", "arguments", "kind", "action"),
     [
-        ("durumari_context_browser", {}, "contexts", "browse"),
-        ("durumari_context_browser", {"context_id": ID, "revision": 2}, "contexts", "browse"),
+        ("durumari_open_ui", {"surface": "contexts"}, "contexts", "browse"),
+        (
+            "durumari_open_ui",
+            {"surface": "contexts", "resource_id": ID, "revision": 2},
+            "contexts",
+            "browse",
+        ),
     ],
 )
 async def test_browser_intents_bind_exact_target_without_raw_payload(name, arguments, kind, action):
@@ -45,7 +49,7 @@ async def test_browser_intents_bind_exact_target_without_raw_payload(name, argum
         )
     assert not result.is_error
     body = {"project_ref": REF, "request_key": "same-retry", "kind": kind, "action": action}
-    if "context_id" in arguments:
+    if "resource_id" in arguments:
         body.update(resource_id=ID, revision=2)
     assert operations.calls == [("begin", body)]
 
@@ -65,7 +69,7 @@ async def test_browser_intents_bind_exact_target_without_raw_payload(name, argum
 async def test_invalid_browser_intent_never_reaches_operations(arguments):
     operations = Operations()
     async with Client(create_context_server(operations)) as client:
-        result = await client.call_tool("durumari_context_browser", arguments)
+        result = await client.call_tool("durumari_open_ui", {"surface": "contexts", **arguments})
     assert result.is_error and "unused-sentinel" not in result.model_dump_json()
     assert not operations.calls
 
@@ -76,16 +80,32 @@ async def test_resource_tools_have_exact_arguments_and_scopes_and_no_skills_brow
     async with Client(create_context_server(operations)) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
         expected = {
-            "durumari_context_browser": (
-                {"project_ref", "request_key", "context_id", "revision"},
+            "durumari_space": (
+                {
+                    "action",
+                    "known_policy_sha256",
+                    "conversation_ref",
+                    "cloud_id",
+                    "query",
+                    "after",
+                    "expected_revision",
+                    "request_key",
+                    "project_id",
+                    "project_url",
+                    "task_ref",
+                    "wait_seconds",
+                },
                 ["context:read"],
             ),
-            "durumari_resource_status": ({"task_ref", "wait_seconds"}, ["context:read"]),
         }
+        assert "durumari_open_ui" in tools
+        assert tools["durumari_open_ui"].meta["securitySchemes"] == [
+            {"type": "oauth2", "scopes": ["context:read"]}
+        ]
         for name, (arguments, scopes) in expected.items():
             assert set(tools[name].input_schema["properties"]) == arguments
             assert tools[name].meta["securitySchemes"] == [{"type": "oauth2", "scopes": scopes}]
-            assert tools[name].annotations.read_only_hint is (name == "durumari_resource_status")
+            assert tools[name].annotations.read_only_hint is False
         # Import, files, reviews and secret tasks come from their own modules;
         # a skills browser has no handler and is never registered.
         for name in ("durumari_skills_browser",):
@@ -114,7 +134,9 @@ async def test_resource_status_preserves_distinct_states_and_safe_selected_metad
 
     operations = Selected()
     async with Client(create_context_server(operations)) as client:
-        result = await client.call_tool("durumari_resource_status", {"task_ref": ID})
+        result = await client.call_tool(
+            "durumari_space", {"action": "resource_status", "task_ref": ID}
+        )
     assert not result.is_error
     value = json.loads(result.content[0].text)
     assert value["state"] == state

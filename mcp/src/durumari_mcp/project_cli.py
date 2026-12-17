@@ -325,7 +325,7 @@ def _work_log_lines(index: dict[str, Any], *, cached_at: str | None = None) -> s
             for item in native["items"]
         )
     if native["truncated"]:
-        text += "\n- More work records exist; use durumari_work_log_list."
+        text += "\n- More work records exist; use durumari_work_log_read action=list."
     if unavailable:
         text += "\n- Native work records unavailable; query the work-log tools before concluding."
     return text

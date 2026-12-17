@@ -34,22 +34,20 @@ async def test_proposal_tools_expose_no_approval_and_keep_recovery_key():
     async with Client(create_context_server(operations)) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
         names = {name for name in tools if name.startswith("durumari_proposal_")}
-        assert names == {
-            "durumari_proposal_" + a for a in ("create", "list", "read", "apply", "status")
-        }
-        assert tools["durumari_proposal_status"].annotations.read_only_hint
-        # Applying rewrites the target Context; creating only proposes (OpenAI scan, 1135).
-        assert tools["durumari_proposal_apply"].annotations.destructive_hint is True
-        assert tools["durumari_proposal_create"].annotations.destructive_hint is False
+        assert names == {"durumari_proposal_read", "durumari_proposal_write"}
+        assert tools["durumari_proposal_read"].annotations.read_only_hint
+        # Applying rewrites the target Context; hosts must treat it as destructive.
+        assert tools["durumari_proposal_write"].annotations.destructive_hint is True
         result = await client.call_tool(
-            "durumari_proposal_apply", {"proposal_id": ID, "request_key": "fixed-apply"}
+            "durumari_proposal_write",
+            {"action": "apply", "proposal_id": ID, "request_key": "fixed-apply"},
         )
         assert not result.is_error
         assert json.loads(result.content[0].text)["state"] == "needs_decision"
         assert operations.calls == [("apply", {"proposal_id": ID, "request_key": "fixed-apply"})]
         bad = await client.call_tool(
-            "durumari_proposal_apply",
-            {"proposal_id": ID, "request_key": "fixed-apply", "approved": True},
+            "durumari_proposal_write",
+            {"action": "apply", "proposal_id": ID, "request_key": "fixed-apply", "approved": True},
         )
         assert bad.is_error
         assert len(operations.calls) == 1
@@ -98,7 +96,9 @@ async def test_proposal_reviewers_are_optional_on_an_approval_line(reviewers):
     if reviewers is not None:
         arguments["reviewers"] = reviewers
     async with Client(create_context_server(operations)) as client:
-        result = await client.call_tool("durumari_proposal_create", arguments)
+        result = await client.call_tool(
+            "durumari_proposal_write", {"action": "create", **arguments}
+        )
     assert not result.is_error
     ((action, body),) = operations.calls
     assert action == "create" and body["request_key"] == "proposal-1"
