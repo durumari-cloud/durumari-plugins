@@ -26,13 +26,10 @@ from durumari_mcp.account_credentials import (
     save_account_profile,
     save_pending,
 )
-from durumari_mcp.cloud_protocol import create_context_server
 from durumari_mcp.credentials import AdapterError, Profile, profile_name
-from durumari_mcp.feature_tools import HiddenFeatures, hide_unavailable
 from durumari_mcp.project_gateway import ContextFailure, ProjectTransport
 from durumari_mcp.project_outbox import process_lock, state_root
 from durumari_mcp.server_aliases import identity, request_origin, same_server
-from durumari_mcp.stdio_serve import serve_stdio
 
 
 def add_commands(subcommands: Any) -> None:
@@ -231,6 +228,11 @@ def execute(args: Any) -> None:
         from durumari_mcp.account_migration import register
 
         client = AccountContextClient(args.profile, args.client)
+        # The MCP SDK takes most of the start-up time and only a server needs it.
+        from durumari_mcp.cloud_protocol import create_context_server
+        from durumari_mcp.feature_tools import HiddenFeatures, hide_unavailable
+        from durumari_mcp.stdio_serve import serve_stdio
+
         # A local account server may read this device's sessions and folders on request.
         server = create_context_server(
             client, local_sources=True, carry_saved_document=True

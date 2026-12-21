@@ -7,10 +7,10 @@ reads only the approved places, distills decision, work-log and document drafts,
 encrypts them for one import task and returns the browser address. Nothing is saved
 until the person picks drafts there and confirms (durumari#352).
 
-`durumari_notion_import_prepare` takes pages the agent already read with its own Notion
-MCP and hands them over the same way, in the shape of the Notion converter (durumari#392).
-A remote connector (claude.ai, ChatGPT) has no device, so the server lists the same tool
-with the same input and seals there instead (`register_server_notion_tool`, durumari#404).
+`prepare_notion` seals Notion pages the agent already read with its own Notion MCP the same
+way, in the shape of the Notion converter (durumari#392); `durumari_context_import`
+action=notion_prepare calls it on a local server. A remote connector (claude.ai, ChatGPT)
+has no device, so the server seals there instead (durumari#404).
 """
 
 from collections.abc import Callable
@@ -25,7 +25,6 @@ from durumari_mcp.credentials import AdapterError
 TOOLS = (
     "durumari_local_import_sources",
     "durumari_local_import_prepare",
-    "durumari_notion_import_prepare",
 )
 Source = Literal["claude_code", "codex", "gemini", "grok"]
 PathText = Annotated[str, Field(min_length=1, max_length=1024)]
@@ -190,73 +189,6 @@ def prepare_notion(
     }
 
 
-NotionRun = Callable[[str, str, list[dict[str, Any]], list[dict[str, Any]]], dict[str, Any]]
-
-
-def notion_tool(run: NotionRun) -> Callable[..., CallToolResult]:
-    """`durumari_notion_import_prepare` with one name, input and description everywhere.
-
-    `run` seals on this device (local stdio) or asks the server to seal (remote connector).
-    """
-    from durumari_mcp.cloud_protocol import Key, Reference, safe
-
-    def durumari_notion_import_prepare(
-        project_ref: Reference,
-        request_key: Key,
-        approved_by_person: Literal[True],
-        pages: Annotated[list[NotionPage], Field(min_length=1, max_length=50)],
-        databases: Annotated[list[NotionDatabase], Field(max_length=50)] = [],  # noqa: B006
-    ) -> CallToolResult:
-        """Prepare Notion pages the person provided for an import review.
-
-        Takes the content of Notion pages and databases that the person asked to bring
-        into Durumari: each page's Notion ID, title, Markdown body, parent, database and
-        typed properties (relation values are page IDs). Pages become the same items as a
-        Notion export, so the person chooses a document type per database, and pages
-        imported before by any path are skipped. Secret-looking pages are dropped. This
-        tool does not contact Notion or change the source. Nothing is saved until the
-        person confirms at browser_url.
-        """
-        return safe(
-            lambda: run(
-                project_ref,
-                request_key,
-                [page.model_dump() for page in pages],
-                [database.model_dump() for database in databases],
-            )
-        )
-
-    return durumari_notion_import_prepare
-
-
-NOTION_TITLE = "Prepare Notion pages for an import review"
-NOTION_SCOPES = ["context:read", "context:write"]
-
-
-def register_server_notion_tool(
-    resources: Callable[[str, dict[str, Any]], dict[str, Any]], register: Any
-) -> None:
-    """The remote connector's `durumari_notion_import_prepare` (durumari#404).
-
-    Same name, input and result as the local tool. The server checks and seals the pages
-    for one import task and returns the key only in browser_url's fragment; it keeps
-    neither the key nor the page text.
-    """
-    tool = notion_tool(
-        lambda project_ref, request_key, pages, databases: resources(
-            "notion_prepare",
-            {
-                "project_ref": project_ref,
-                "request_key": request_key,
-                "approved_by_person": True,
-                "pages": pages,
-                "databases": databases,
-            },
-        )
-    )
-    register(tool, title=NOTION_TITLE, read=False, idempotent=False, required_scopes=NOTION_SCOPES)
-
-
 def register_local_import_tools(
     resources: Callable[[str, dict[str, Any]], dict[str, Any]], register: Any
 ) -> None:
@@ -319,16 +251,6 @@ def register_local_import_tools(
             )
         )
 
-    durumari_notion_import_prepare = notion_tool(
-        lambda project_ref, request_key, pages, databases: prepare_notion(
-            resources,
-            project_ref=project_ref,
-            request_key=request_key,
-            pages=pages,
-            databases=databases,
-        )
-    )
-
     register(
         durumari_local_import_sources,
         title="List local material to import",
@@ -341,11 +263,4 @@ def register_local_import_tools(
         read=False,
         idempotent=False,
         required_scopes=["context:read", "context:write"],
-    )
-    register(
-        durumari_notion_import_prepare,
-        title=NOTION_TITLE,
-        read=False,
-        idempotent=False,
-        required_scopes=NOTION_SCOPES,
     )

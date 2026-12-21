@@ -9,7 +9,13 @@ import pytest
 from cryptography.fernet import Fernet
 from pydantic import SecretStr
 
-from durumari_mcp import account_cli, account_client, account_credentials
+from durumari_mcp import (
+    account_cli,
+    account_client,
+    account_credentials,
+    cloud_protocol,
+    stdio_serve,
+)
 from durumari_mcp.account_client import AccountContextClient
 from durumari_mcp.account_credentials import (
     AccountProfile,
@@ -479,7 +485,7 @@ def test_account_serve_uses_new_client_without_touching_context_binding(
     served = []
     registered = []
     monkeypatch.setattr(
-        account_cli,
+        cloud_protocol,
         "create_context_server",
         lambda client, local_sources=False, carry_saved_document=False: (
             created.append((client, local_sources))
@@ -491,7 +497,7 @@ def test_account_serve_uses_new_client_without_touching_context_binding(
         ),
     )
     # The stdio loop itself is `serve_stdio`.
-    monkeypatch.setattr(account_cli, "serve_stdio", served.append)
+    monkeypatch.setattr(stdio_serve, "serve_stdio", served.append)
     monkeypatch.chdir(tmp_path)
     execute(
         build_parser().parse_args(["account-serve", "--profile", "personal", "--client", "codex"])

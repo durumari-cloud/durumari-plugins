@@ -5,7 +5,30 @@
       "type": "streamable-http",
       "url": "https://mcp.durumari.cloud/mcp",
       "extensions": {
-        "com.openai": {"auth": {"type": "oauth", "client": {"mode": "dcr"}}}
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://mcp.durumari.cloud/oauth/authorize",
+            "tokenUrl": "https://mcp.durumari.cloud/oauth/token",
+            "registrationUrl": "https://mcp.durumari.cloud/oauth/register",
+            "authorizationServerBase": "https://mcp.durumari.cloud",
+            "resource": "https://mcp.durumari.cloud/mcp",
+            "baseScopes": [],
+            "defaultScopes": [
+              "context:read",
+              "context:write",
+              "files:read",
+              "files:write",
+              "requests:read",
+              "requests:write",
+              "secrets:list"
+            ],
+            "oidcEnabled": false,
+            "client": {
+              "mode": "dcr"
+            }
+          }
+        }
       }
     }
   }

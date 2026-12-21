@@ -12,7 +12,35 @@ import zipfile
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent
-FILES = ("plugin.json", "mcp.json", "skills/durumari-context/SKILL.md", "assets/icon.png.b64")
+EXPECTED_AUTH = {
+    "type": "oauth",
+    "authorizationUrl": "https://mcp.durumari.cloud/oauth/authorize",
+    "tokenUrl": "https://mcp.durumari.cloud/oauth/token",
+    "registrationUrl": "https://mcp.durumari.cloud/oauth/register",
+    "authorizationServerBase": "https://mcp.durumari.cloud",
+    "resource": "https://mcp.durumari.cloud/mcp",
+    "baseScopes": [],
+    # The units the 29 public tools use; without it ChatGPT asked for less and dropped the secret tools.
+    "defaultScopes": [
+        "context:read",
+        "context:write",
+        "files:read",
+        "files:write",
+        "requests:read",
+        "requests:write",
+        "secrets:list",
+    ],
+    "oidcEnabled": False,
+    "client": {"mode": "dcr"},
+}
+# OpenAI requires these in a public package (2026-12-21); only documented keys are accepted.
+
+FILES = (
+    "plugin.json",
+    "mcp.json",
+    "skills/durumari-context/SKILL.md",
+    "assets/icon.png.b64",
+)
 
 
 def _manifest_fields(value: object, allowed: set[str]) -> dict:
@@ -42,12 +70,21 @@ def build(output: Path) -> dict:
     files["assets/icon.png"] = icon_png
     manifest = json.loads(files["plugin.json"])
     server = json.loads(files["mcp.json"])
-    if not isinstance(manifest, dict) or not manifest.get("name") or not manifest.get("version"):
+    if (
+        not isinstance(manifest, dict)
+        or not manifest.get("name")
+        or not manifest.get("version")
+    ):
         raise ValueError("invalid_manifest")
     extensions = manifest.get("extensions", {})
-    if not isinstance(extensions, dict) or not isinstance(extensions.get("com.openai", {}), dict):
+    if not isinstance(extensions, dict) or not isinstance(
+        extensions.get("com.openai", {}), dict
+    ):
         raise ValueError("invalid_manifest")  # noqa: TRY004
-    if manifest.get("apps") is not None or extensions.get("com.openai", {}).get("apps") is not None:
+    if (
+        manifest.get("apps") is not None
+        or extensions.get("com.openai", {}).get("apps") is not None
+    ):
         raise ValueError("app_references_not_allowed")
     if manifest.get("hooks") is not None:
         raise ValueError("lifecycle_hooks_not_allowed")
@@ -59,21 +96,38 @@ def build(output: Path) -> dict:
     openai = _manifest_fields(
         extensions.get("com.openai", {}), {"review", "publication", "interface"}
     )
-    review = _manifest_fields(openai.get("review", {}), {"commerce", "test_cases", "demo_recording_url"})
+    review = _manifest_fields(
+        openai.get("review", {}), {"commerce", "test_cases", "demo_recording_url"}
+    )
     publication = _manifest_fields(
         openai.get("publication", {}), {"countries", "release_notes", "translations"}
     )
-    interface = _manifest_fields(openai.get("interface", {}), {
-        "displayName", "shortDescription", "longDescription", "developerName", "category",
-        "logo", "composerIcon", "defaultPrompt", "capabilities",
-        "websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL",
-    })
+    interface = _manifest_fields(
+        openai.get("interface", {}),
+        {
+            "displayName",
+            "shortDescription",
+            "longDescription",
+            "developerName",
+            "category",
+            "logo",
+            "composerIcon",
+            "defaultPrompt",
+            "capabilities",
+            "websiteURL",
+            "supportURL",
+            "privacyPolicyURL",
+            "termsOfServiceURL",
+        },
+    )
     for fields in (manifest, author, publication, interface):
         for name, value in fields.items():
             if name in {"author", "extensions", "translations"}:
                 continue
             if name in {"countries", "defaultPrompt", "capabilities"}:
-                if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+                if not isinstance(value, list) or any(
+                    not isinstance(item, str) for item in value
+                ):
                     raise ValueError("invalid_manifest")
             elif not isinstance(value, str):
                 raise ValueError("invalid_manifest")
@@ -121,29 +175,45 @@ def build(output: Path) -> dict:
             case = _manifest_fields(
                 case, {"description", "prompt", "tools_triggered", "expected_behavior"}
             )
-            if set(case) != {"description", "prompt", "tools_triggered", "expected_behavior"}:
+            if set(case) != {
+                "description",
+                "prompt",
+                "tools_triggered",
+                "expected_behavior",
+            }:
                 raise ValueError("invalid_manifest")
-            if any(not isinstance(value, str) or not value.strip() for value in case.values()):
+            if any(
+                not isinstance(value, str) or not value.strip()
+                for value in case.values()
+            ):
                 raise ValueError("invalid_manifest")
         for case in negative:
             case = _manifest_fields(case, {"description", "prompt"})
             if set(case) != {"description", "prompt"}:
                 raise ValueError("invalid_manifest")
-            if any(not isinstance(value, str) or not value.strip() for value in case.values()):
+            if any(
+                not isinstance(value, str) or not value.strip()
+                for value in case.values()
+            ):
                 raise ValueError("invalid_manifest")
     servers = server.get("mcpServers", {}) if isinstance(server, dict) else None
     endpoint = servers.get("durumari", {}) if isinstance(servers, dict) else None
     if (
         not isinstance(server, dict)
         or set(server) - {"$schema", "mcpServers"}
-        or ("$schema" in server and server["$schema"] != "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json")
+        or (
+            "$schema" in server
+            and server["$schema"]
+            != "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+        )
         or not isinstance(servers, dict)
         or set(servers) != {"durumari"}
         or not isinstance(endpoint, dict)
-        or endpoint != {
+        or endpoint
+        != {
             "type": "streamable-http",
             "url": "https://mcp.durumari.cloud/mcp",
-            "extensions": {"com.openai": {"auth": {"type": "oauth", "client": {"mode": "dcr"}}}},
+            "extensions": {"com.openai": {"auth": EXPECTED_AUTH}},
         }
     ):
         raise ValueError("unexpected_mcp_endpoint")

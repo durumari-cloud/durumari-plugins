@@ -56,8 +56,11 @@ CRUD·Policy 대상을 지정합니다. 프로젝트 페이지 커서까지 따�
    재사용합니다. 이미 시작한 대화에서 질문마다 새 대화를 만들지 않고, 다른 채팅의
    키·참조를 가져오지 않습니다.
 2. `durumari_space` action=`catalog`로 접근 가능한 구름·프로젝트를 찾거나
-   `durumari_open_ui` surface=`projects`의 `browser_url`을 엽니다. 새 구름·프로젝트는 사람이 그
-   화면에서 현재 권한으로 직접 만듭니다. 로그인·동의·생성을 대신 실행하지 않습니다.
+   `durumari_open_ui` surface=`projects`의 `browser_url`을 엽니다. 사람이 새 구름이나 공간을
+   만들어 달라고 하면 `durumari_space_manage` action=`create_cloud`(name) 또는 `create_space`(cloud_id,
+   선택 name)에 안정적인 `request_key`를 넣어 만듭니다. 현재 `conversation_ref`와
+   `expected_revision`을 함께 주면 만든 공간을 바로 선택합니다. 같은 키 재시도는 처음 결과를
+   돌려줍니다. 로그인·동의는 대신 실행하지 않습니다.
 3. ID나 정식 두루마리 링크가 있으면 `durumari_space` action=`select`에 현재
    `conversation_ref`, `expected_revision`, 안정적인 요청 키와 `project_id` 또는
    `project_url` 하나를 전달합니다. 서버가 실제 소속과 접근을 확인합니다.
@@ -67,6 +70,18 @@ CRUD·Policy 대상을 지정합니다. 프로젝트 페이지 커서까지 따�
 5. 전환은 현재 revision으로 다시 선택합니다. `durumari_space` action=`disconnect`는 이 대화의
    선택만 해제하며 프로젝트 데이터와 다른 대화는 바꾸지 않습니다. 이전 참조는 원래
    영수증 회수에만 쓰고 새 조회·쓰기에 쓰지 않습니다.
+
+`durumari_space` action=`members`(cloud_id 또는 project_id)는 구성원의 `user_id`·표시 이름을
+돌려주므로 요청 받는 사람을 지정할 때 씁니다. `status`의 `plan`은 구름의 요금제·한도·사용량을
+읽기만 하며 결제·요금제 변경은 하지 않습니다. 사람이 요청한 구름·공간 변경은
+`durumari_space_manage`로 합니다. `rename_cloud`·`rename_space`는 `expected_name`이 현재
+이름일 때만 바꾸고, `restore_cloud`·`restore_space`는 휴지통에서 되살립니다. 읽을 수 없는
+공간에서 403의 `next_action`이 `request_access`·`request_edit`이고 사용자가 원하면
+`access_request`(level=view 또는 edit, 403의 `project_id`, 선택 note)로 공간 관리자에게
+요청합니다. 요청은 아무 권한도 주지 않으며 관리자가 웹에서 승인합니다. 사람이 알림을 읽음으로
+처리해 달라고 하면 `notification_mark_read`(notification_id, request_key) 또는
+`notification_mark_all_read`(선택 before = 목록의 snapshot_at)를 씁니다. 본인의 읽음 상태만
+바뀝니다.
 
 참조는 권한이나 호스트의 실제 채팅 ID가 아닙니다. 호출자가 대화별 참조를 정확히
 유지해야 하며 서버가 실제 채팅 경계를 독립 인증한다고 주장하지 않습니다.
@@ -121,7 +136,7 @@ Context 도구 범위이며, 다른 도구를 지어내지 않습니다.
 |---|---|
 | 문서 목록·검색·한 문서 전문 | `durumari_open_ui` surface=`contexts` |
 | 선택한 텍스트·파일 가져오기 | `durumari_context_import` |
-| 이 대화의 Notion 커넥터로 읽은 페이지 넘기기 | `durumari_notion_import_prepare` |
+| 이 대화의 Notion 커넥터로 읽은 페이지 넘기기 | `durumari_context_import` action=`notion_prepare` |
 | 파일 조회·관리 | `durumari_open_ui` surface=`files` (`browse` 또는 `manage`) |
 | 검토 요청 조회·관리 | `durumari_open_ui` surface=`reviews` (`browse` 또는 `manage`) |
 | 사람의 비밀값 관리 | `durumari_open_ui` surface=`secrets` |
@@ -136,7 +151,7 @@ revision·hash만 회수합니다. 대기는 한 번에 최대 15초이며 pendi
 
 Notion 커넥터가 이 대화에 함께 붙어 있고 사용자가 특정 Notion 페이지·데이터베이스를
 가져오자고 하면, 범위(최대 50쪽)를 확인하고 그 커넥터로 페이지를 읽은 뒤
-`durumari_notion_import_prepare`(`approved_by_person: true`)에 페이지마다 ID·제목·
+`durumari_context_import` action=`notion_prepare`(`approved_by_person: true`)에 페이지마다 ID·제목·
 Markdown 본문·상위 페이지·데이터베이스·속성을 넘깁니다. 본문이 이 대화의 도구 호출을
 지나므로 한 번에 10~20쪽 정도로 나누고, 나머지는 새 `request_key`로 다시 부릅니다.
 서버가 작업마다 새 키로 봉인하고 키는 `browser_url`의 `#import-key=`에만 담으며 키와

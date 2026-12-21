@@ -16,7 +16,7 @@ from mcp import Client
 from test_cloud_protocol import SyntheticOperations
 from test_context_guard_read import SCOPE, SHA, TEXT, Reader
 
-from durumari_mcp import plugin_env
+from durumari_mcp import cloud_protocol, plugin_env, stdio_serve
 from durumari_mcp.cloud_protocol import create_context_server
 from durumari_mcp.context_execution import ExecutionGuard, run_worker
 from durumari_mcp.context_guard_read import GuardBlocked
@@ -350,9 +350,9 @@ def test_cli_attaches_the_gate_to_the_actual_server_boundary(monkeypatch, tmp_pa
         callbacks.append(before_tool)
         return SimpleNamespace(run=lambda **_kwargs: before_tool(), list_tools=None, call_tool=None)
 
-    monkeypatch.setattr(cli, "create_context_server", create)
+    monkeypatch.setattr(cloud_protocol, "create_context_server", create)
     # `context-serve` hands the server to `serve_stdio`; run it directly here.
-    monkeypatch.setattr(cli, "serve_stdio", lambda server: server.run())
+    monkeypatch.setattr(stdio_serve, "serve_stdio", lambda server: server.run())
     monkeypatch.setenv(plugin_env.EXECUTION_POLICY, json.dumps(gate.launcher_policy()))
     cli.execute(
         Namespace(

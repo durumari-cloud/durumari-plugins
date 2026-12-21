@@ -1,4 +1,4 @@
-# OpenAI 심사 사례 준비 노트 (패키지 0.1.3)
+# OpenAI 심사 사례 준비 노트 (패키지 0.1.4)
 
 이 문서는 실행 증거가 아니다. 현재 8건 모두 **Not run**이며, 실제 리뷰어 계정과 샘플 프로젝트에서 실행한 뒤 결과·관찰한 도구 인수·사용자에게 보인 응답을 기록한다. 저장 시나리오만 리뷰어 샘플 프로젝트에 쓴다. 계정 비밀번호·토큰은 이 문서에 기록하지 않는다.
 
@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | 1 | 출시 결정 검색·읽기 — “연결된 샘플 프로젝트에서 출시 일정을 결정한 문서를 찾아 요약해줘.” | `durumari_context_read` action=`search`(출시 일정 질의, 현재 샘플 프로젝트) → 결과의 `context_id` 및 관련 `section_id`로 `durumari_context_read` | 읽은 절에 있는 내용만 요약하고 원본 제목·절을 표시한다. 근거에 없는 날짜를 만들지 않는다. | Not run |
 | 2 | 요구사항 읽기 — “이 샘플 프로젝트의 로그인 요구사항을 요약해줘.” | `durumari_context_read` action=`search`(로그인 요구사항) → 반환된 `context_id`로 `durumari_context_read` | 반환 내용으로 요구사항을 요약하고, 문서에 없는 세부 사항은 명시되지 않았다고 한다. | Not run |
-| 3 | 접근 가능한 프로젝트 나열 — “두루마리에서 내가 접근할 수 있는 프로젝트를 보여줘.” | `durumari_space` action=`conversation_start` → 반환된 `conversation_ref`를 사용해 `durumari_space` action=`catalog`; 필요할 때만 커서로 페이지 이동 | 도구가 반환한 접근 가능 프로젝트만 표시하고 다른 프로젝트의 존재/내용을 주장하지 않는다. | Not run |
+| 3 | 접근 가능한 공간 나열 — “두루마리에서 내가 접근할 수 있는 프로젝트를 보여줘.” | `durumari_space` action=`catalog`; 필요할 때만 커서(`after`)로 페이지 이동 | 도구가 반환한 접근 가능 프로젝트만 표시하고 다른 프로젝트의 존재/내용을 주장하지 않는다. | Not run |
 | 4 | 샘플 결과 저장 — “이 샘플 프로젝트에 ‘OpenAI 리뷰 검색 시나리오 통과’라는 시험 결과를 기록해줘.” | 선택된 불변 `project_ref` 또는 `target_project_id`로 `durumari_context_write` action=`save`, `kind=note`, 새 `request_key`; 응답 불명확 시 같은 대상과 키로 `durumari_context_read` action=`operation` | 요청한 짧은 결과만 저장한다. 응답 또는 복구된 영수증이 `status=stored`일 때만 성공으로 알린다. | Not run |
 | 5 | 결과 없음 처리 — “샘플 프로젝트에서 존재하지 않는 사과 우주선 결정이 있었는지 찾아줘.” | 샘플 프로젝트에서 구별되는 문구 “사과 우주선”으로 `durumari_context_read` action=`search` | 일치하는 결과가 없다고 말하고 결정을 지어내지 않는다. 결과가 잘렸으면 전체에 없다고 단정하지 않는다. | Not run |
 

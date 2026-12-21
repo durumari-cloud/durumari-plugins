@@ -18,7 +18,6 @@ from pydantic import SecretStr
 
 from durumari_mcp import plugin_env
 from durumari_mcp.browser_login import browser_origin
-from durumari_mcp.cloud_protocol import create_context_server
 from durumari_mcp.context_binding import (
     AGENTS,
     DEFAULT_AGENTS,
@@ -31,7 +30,6 @@ from durumari_mcp.context_binding import (
 from durumari_mcp.context_client import ContextClient
 from durumari_mcp.context_removal import disable, local_profile, reconcile, remove
 from durumari_mcp.credentials import AdapterError, os_store
-from durumari_mcp.feature_tools import HiddenFeatures, hide_unavailable
 from durumari_mcp.json_output import emit_json as _emit_json
 from durumari_mcp.legacy import manifest_path
 from durumari_mcp.local_upgrade import migrate_manifest
@@ -44,7 +42,6 @@ from durumari_mcp.project_credentials import (
 )
 from durumari_mcp.project_gateway import ContextFailure, ProjectGateway, ProjectTransport
 from durumari_mcp.server_aliases import same_server
-from durumari_mcp.stdio_serve import serve_stdio
 from durumari_mcp.workspace_binding import binding_root, folder_identity, git_remote
 
 ENROLLMENT_SERVICE = "DURUMARI.ContextEnrollment.v2"
@@ -510,6 +507,11 @@ def execute(args: Any) -> None:
                 gate.check(gate.scope)
 
             before_tool = check_execution
+        # The MCP SDK takes most of the start-up time and only a server needs it.
+        from durumari_mcp.cloud_protocol import create_context_server
+        from durumari_mcp.feature_tools import HiddenFeatures, hide_unavailable
+        from durumari_mcp.stdio_serve import serve_stdio
+
         server = create_context_server(client, before_tool=before_tool, carry_saved_document=True)
         hide_unavailable(server, HiddenFeatures(client.release))
         serve_stdio(server)

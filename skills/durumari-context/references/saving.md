@@ -85,3 +85,23 @@ retry the save. Older servers send neither field.
   ]
 }
 ```
+
+## Correction Policies
+
+A person's correction ("don't write it like that, write it like this") becomes a rule only
+through the usual Policy approval. Save a draft with `kind=instruction`, tags `policy` and
+`correction`, the when-line as `summary`, and five `##` parts in the body:
+
+- `## 잘못된 예` / `## Wrong example`
+- `## 올바른 예` / `## Right example`
+- `## 대상 작업` / `## Target work`: prose plus one to four machine lines, `- 키워드: <phrase>`
+  (`- keyword:`) or `- 경로: <glob>` (`- path:`, a relative POSIX glob), each value 2 to 60
+  characters. These become `targets` in the Policy index after approval.
+- `## 예외` / `## Exceptions` (`없음` / `None` when there is none)
+- `## 출처` / `## Source`: who corrected it and when.
+
+An incomplete draft is refused with `invalid_policy_correction` and
+`details.problems` (`missing:<part>`, `blank:<part>`, `invalid_target:<n>`, `no_target`,
+`too_many_targets`). `policy_approval.similar` lists approved corrections for the same
+work: prefer editing one of those to adding a near-duplicate. Nothing applies until a
+manager approves; never present a pending draft as a rule.

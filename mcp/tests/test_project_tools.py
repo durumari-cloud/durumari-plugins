@@ -278,3 +278,213 @@ async def test_new_conversations_generate_unique_keys_and_explicit_retry_key_is_
     assert keys[0] != keys[1] and all(keys[:2])
     assert keys[2] == "chat:retry-A"
     assert operations.calls == [("start", {"request_key": key}) for key in keys]
+
+
+class PlaceOperations(NavigationOperations):
+    """An account client: places, the cloud plan read and access requests."""
+
+    def __init__(self, plan_failure=False):
+        super().__init__()
+        self.plan_failure = plan_failure
+
+    def status(self, known_policy_sha256=None):
+        return {"state": "active", "project_id": PROJECT, "cloud_id": CONVERSATION}
+
+    def places(self, action, body):
+        self.calls.append((action, body))
+        return {"action": action, **body}
+
+    def cloud_admin(self, operation, body):
+        self.calls.append((operation, body))
+        if self.plan_failure:
+            raise RuntimeError("billing offline")
+        return {
+            "workspace_id": body.get("cloud_id"),
+            "plan": "team",
+            "plan_source": "subscription",
+            "personal": False,
+            "limits": {"projects": 10},
+            "usage": {"projects": 2},
+            "member_over_limit_since": None,
+            "subscription": {"status": "active", "next_billed_at": "2027-01-01"},
+            "can_manage_billing": True,
+            "billing_configured": True,
+        }
+
+    def access_requests(self, body):
+        self.calls.append(("access_request", body))
+        return {"status": "pending_human_decision", **body}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("arguments", "call"),
+    [
+        (
+            {"action": "rename_space", "project_id": PROJECT, "name": "B", "expected_name": "A"},
+            ("rename_space", {"space_id": PROJECT, "name": "B", "expected_name": "A"}),
+        ),
+        (
+            {"action": "rename_cloud", "cloud_id": PROJECT, "name": "B", "expected_name": "A"},
+            ("rename_cloud", {"cloud_id": PROJECT, "name": "B", "expected_name": "A"}),
+        ),
+        (
+            {"action": "restore_cloud", "cloud_id": PROJECT},
+            ("restore_cloud", {"cloud_id": PROJECT}),
+        ),
+        (
+            {"action": "restore_space", "project_id": PROJECT},
+            ("restore_space", {"space_id": PROJECT}),
+        ),
+        (
+            {"action": "access_request", "level": "edit", "project_id": PROJECT, "note": "n"},
+            ("access_request", {"level": "edit", "project_id": PROJECT, "note": "n"}),
+        ),
+    ],
+)
+async def test_place_actions_forward_only_their_fields(arguments, call):
+    operations = PlaceOperations()
+    async with Client(create_context_server(operations)) as client:
+        result = await client.call_tool("durumari_space_manage", arguments)
+    assert not result.is_error
+    assert operations.calls == [call]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"action": "rename_space", "project_id": PROJECT, "name": "B"},
+        {"action": "rename_cloud", "project_id": PROJECT, "name": "B", "expected_name": "A"},
+        {"action": "restore_space", "cloud_id": PROJECT},
+        {"action": "access_request", "project_id": PROJECT},
+    ],
+)
+async def test_place_actions_missing_fields_never_reach_the_server(arguments):
+    operations = PlaceOperations()
+    async with Client(create_context_server(operations)) as client:
+        result = await client.call_tool("durumari_space_manage", arguments)
+    assert result.is_error and not operations.calls
+
+
+@pytest.mark.anyio
+async def test_status_adds_the_cloud_plan_without_payment_fields():
+    operations = PlaceOperations()
+    async with Client(create_context_server(operations)) as client:
+        result = await client.call_tool("durumari_space", {"action": "status"})
+    value = json.loads(result.content[0].text)
+    assert value["plan"] == {
+        "plan": "team",
+        "plan_source": "subscription",
+        "personal": False,
+        "limits": {"projects": 10},
+        "usage": {"projects": 2},
+        "member_over_limit_since": None,
+    }
+    assert ("durumari_billing", {"action": "cloud_plan", "cloud_id": CONVERSATION}) in (
+        operations.calls
+    )
+
+
+@pytest.mark.anyio
+async def test_status_survives_an_unreadable_plan():
+    operations = PlaceOperations(plan_failure=True)
+    async with Client(create_context_server(operations)) as client:
+        result = await client.call_tool("durumari_space", {"action": "status"})
+    assert not result.is_error
+    value = json.loads(result.content[0].text)
+    assert value["plan"] == "unavailable" and value["project_id"] == PROJECT
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("arguments", "call"),
+    [
+        ({"action": "members", "cloud_id": PROJECT}, ("members", {"cloud_id": PROJECT})),
+        ({"action": "members", "project_id": PROJECT}, ("members", {"space_id": PROJECT})),
+        ({"action": "members"}, None),
+        ({"action": "members", "cloud_id": PROJECT, "project_id": PROJECT}, None),
+    ],
+)
+async def test_members_reads_one_cloud_or_space(arguments, call):
+    operations = PlaceOperations()
+    async with Client(create_context_server(operations)) as client:
+        result = await client.call_tool("durumari_space", arguments)
+    assert result.is_error is (call is None)
+    assert operations.calls == ([call] if call else [])
+
+
+@pytest.mark.anyio
+async def test_writes_live_on_a_separate_destructive_tool():
+    async with Client(create_context_server(PlaceOperations())) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        moved = await client.call_tool(
+            "durumari_space", {"action": "create_cloud", "request_key": "k", "name": "N"}
+        )
+    assert moved.is_error
+    space, manage = tools["durumari_space"], tools["durumari_space_manage"]
+    assert space.annotations.destructive_hint is False
+    assert set(space.input_schema["properties"]["action"]["enum"]) == {
+        "status",
+        "catalog",
+        "select",
+        "disconnect",
+        "conversation_start",
+        "interaction_status",
+        "resource_status",
+        "members",
+    }
+    assert manage.annotations.read_only_hint is False
+    assert manage.annotations.destructive_hint is True
+    assert manage.meta["securitySchemes"] == [
+        {"type": "oauth2", "scopes": ["context:read", "context:write"]}
+    ]
+    assert set(manage.input_schema["properties"]) == {
+        "action",
+        "request_key",
+        "cloud_id",
+        "project_id",
+        "conversation_ref",
+        "expected_revision",
+        "name",
+        "expected_name",
+        "level",
+        "note",
+        "default_language",
+        "default_space_name",
+        "notification_id",
+        "before",
+    }
+    assert set(manage.input_schema["required"]) == {"action"}
+
+
+@pytest.mark.anyio
+async def test_clients_without_places_or_access_requests_list_no_manage_tool():
+    async with Client(create_context_server(NavigationOperations())) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+    assert "durumari_space_manage" not in names
+
+
+@pytest.mark.anyio
+async def test_notification_marks_use_the_inbox_operations():
+    operations = PlaceOperations()
+    async with Client(create_context_server(operations)) as client:
+        one = await client.call_tool(
+            "durumari_space_manage",
+            {"action": "notification_mark_read", "notification_id": PROJECT, "request_key": "r"},
+        )
+        every = await client.call_tool(
+            "durumari_space_manage",
+            {"action": "notification_mark_all_read", "before": "2026-12-18T00:00:00+00:00"},
+        )
+        missing = await client.call_tool(
+            "durumari_space_manage", {"action": "notification_mark_read", "request_key": "r"}
+        )
+    assert not one.is_error and not every.is_error and missing.is_error
+    assert operations.calls[:2] == [
+        (
+            "durumari_notifications",
+            {"action": "read", "notification_id": PROJECT, "request_key": "r", "read": True},
+        ),
+        ("durumari_notifications", {"action": "read_all", "before": "2026-12-18T00:00:00+00:00"}),
+    ]

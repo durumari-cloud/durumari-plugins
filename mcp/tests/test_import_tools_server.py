@@ -1,4 +1,5 @@
-"""Integration wiring: the shared MCP server registers durumari_context_import."""
+"""Integration wiring: the shared MCP server registers durumari_context_import, whose
+action=notion_prepare replaced durumari_notion_import_prepare."""
 
 import pytest
 from mcp import Client
@@ -31,7 +32,20 @@ async def test_server_lists_import_with_write_scopes_and_binds_import_manage():
         assert tool.meta["securitySchemes"] == [
             {"type": "oauth2", "scopes": ["context:read", "context:write"]}
         ]
-        assert set(tool.input_schema["properties"]) == {"project_ref", "request_key"}
+        assert set(tool.input_schema["properties"]) == {
+            "project_ref",
+            "request_key",
+            "action",
+            "approved_by_person",
+            "pages",
+            "databases",
+        }
+        assert tool.input_schema["properties"]["action"]["enum"] == ["browser", "notion_prepare"]
+        assert set(tool.input_schema["required"]) == {"project_ref", "request_key"}
+        assert tool.annotations.read_only_hint is False
+        assert tool.annotations.destructive_hint is False
+        assert tool.annotations.open_world_hint is False
+        assert "durumari_notion_import_prepare" not in tools
         result = await client.call_tool(
             "durumari_context_import",
             {"project_ref": REF, "request_key": "k", "body": "unused-sentinel"},
@@ -82,25 +96,39 @@ async def test_local_tools_register_only_on_local_servers_and_refuse_without_app
 PAGE = {"id": "1f2e3d4c5b6a49788796a5b4c3d2e1f0", "title": "합성 페이지", "body": "본문"}
 
 
+NOTION = {"action": "notion_prepare", "approved_by_person": True}
+
+
 async def notion_tool(**server):
     operations = Operations()
     async with Client(create_context_server(operations, **server)) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-        tool = tools["durumari_notion_import_prepare"]
+        tool = tools["durumari_context_import"]
+        assert "durumari_notion_import_prepare" not in tools
         unapproved = await client.call_tool(
-            "durumari_notion_import_prepare",
-            {"project_ref": REF, "request_key": "k", "approved_by_person": False, "pages": [PAGE]},
-        )
-        bad_kind = await client.call_tool(
-            "durumari_notion_import_prepare",
+            "durumari_context_import",
             {
                 "project_ref": REF,
                 "request_key": "k",
-                "approved_by_person": True,
+                "action": "notion_prepare",
+                "approved_by_person": False,
+                "pages": [PAGE],
+            },
+        )
+        no_pages = await client.call_tool(
+            "durumari_context_import", {"project_ref": REF, "request_key": "k", **NOTION}
+        )
+        bad_kind = await client.call_tool(
+            "durumari_context_import",
+            {
+                "project_ref": REF,
+                "request_key": "k",
+                **NOTION,
                 "pages": [{**PAGE, "properties": {"x": {"kind": "formula", "value": "1"}}}],
             },
         )
-    assert unapproved.is_error and bad_kind.is_error and not operations.calls
+    assert unapproved.is_error and no_pages.is_error and bad_kind.is_error
+    assert not operations.calls
     return tool
 
 
@@ -109,9 +137,6 @@ async def test_notion_handover_is_the_same_tool_on_local_and_remote_servers():
     """One name, input, description and scopes on a device (#392) and a connector (#404)."""
     local = await notion_tool(local_sources=True)
     remote = await notion_tool()
-    assert {"project_ref", "request_key", "approved_by_person", "pages"} <= set(
-        local.input_schema["required"]
-    )
     assert remote.input_schema == local.input_schema
     assert remote.description == local.description and remote.title == local.title
     assert remote.annotations == local.annotations
@@ -126,8 +151,8 @@ async def test_remote_notion_handover_asks_the_server_to_seal():
     operations = Operations()
     async with Client(create_context_server(operations)) as client:
         await client.call_tool(
-            "durumari_notion_import_prepare",
-            {"project_ref": REF, "request_key": "k", "approved_by_person": True, "pages": [PAGE]},
+            "durumari_context_import",
+            {"project_ref": REF, "request_key": "k", **NOTION, "pages": [PAGE]},
         )
     assert operations.calls == [
         (

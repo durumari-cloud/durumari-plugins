@@ -206,7 +206,7 @@ wheels = [
 
 [[package]]
 name = "durumari-mcp"
-version = "0.4.173"
+version = "0.4.182"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },

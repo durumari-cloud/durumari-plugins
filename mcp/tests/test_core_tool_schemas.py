@@ -4,7 +4,12 @@ from durumari_mcp.cloud_protocol import create_context_server
 
 CORE_TOOLS = {
     "durumari_space": (False, False),
+    "durumari_space_manage": (False, True),
     "durumari_my_work": (True, False),
+    # Returns a page or browser task where a person acts; changes nothing itself.
+    "durumari_open_ui": (True, False),
+    # Opens or stages an import review; nothing is saved before the person confirms.
+    "durumari_context_import": (False, False),
     "durumari_policy_index": (True, False),
     "durumari_context_read": (True, False),
     "durumari_context_write": (False, True),
@@ -33,8 +38,12 @@ def test_core_tools_have_param_descriptions_and_expected_hints():
         assert tool.annotations.destructive_hint is destructive, name
 
         properties = tool.parameters.get("properties", {})
-        if name in {"durumari_my_work", "durumari_policy_index"}:
+        if name == "durumari_policy_index":
             assert "action" not in properties, name
+        if name == "durumari_my_work":
+            # Without an action the call is the original open-work list.
+            assert properties["action"]["default"] == "open_work"
+            assert "action" not in tool.parameters.get("required", [])
         if name in {
             "durumari_my_work",
             "durumari_policy_index",

@@ -16,17 +16,20 @@ from pydantic import Field
 
 from .activity_assets import entrypoint_icons, render_activity_html
 
-ENTRYPOINT_TITLE = "Durumari"
+ENTRYPOINT_TITLE = "Open Durumari"
 ENTRYPOINT_LOCALES: dict[str, dict[str, str]] = {
     "ko": {
-        "title": "두루마리",
+        "title": "두루마리 열기",
         "description": (
             "두루마리 작업 공간이나 사람용 브라우저 화면을 엽니다.\n\n"
             "surface: workspace(플러그인 화면), projects(클라우드·공간 선택; "
             "conversation_ref, expected_revision, request_key), "
             "contexts/files/reviews/secrets(자원 브라우저; project_ref, request_key, "
             "선택 resource_id/revision, action browse|manage), "
-            "context_result(확정된 쓰기 결과; project_ref, request_key, stored_request_key)."
+            "context_result(확정된 쓰기 결과; project_ref, request_key, stored_request_key), "
+            "invitations/members/cloud_settings/space_settings/document/action_requests/"
+            "account(사람이 직접 쓰는 웹 화면의 주소; cloud_id, space_id, resource_id). "
+            "화면을 여는 것만 하며 아무것도 바꾸지 않습니다."
         ),
     }
 }
@@ -42,6 +45,19 @@ ENTRY_META: dict[str, Any] = {
     **UI_META,
     "openai/ui": {"entrypoints": [{"type": "global"}, {"type": "thread"}]},
 }
+
+# durumari_open_ui surfaces that only return the address of a web screen a person uses.
+WEB_SCREENS = frozenset(
+    {
+        "invitations",
+        "members",
+        "cloud_settings",
+        "space_settings",
+        "document",
+        "action_requests",
+        "account",
+    }
+)
 
 ACTIONS = {
     "durumari_context_read": "read",
@@ -364,6 +380,13 @@ def register_activity_tools(
             "reviews",
             "secrets",
             "context_result",
+            "invitations",
+            "members",
+            "cloud_settings",
+            "space_settings",
+            "document",
+            "action_requests",
+            "account",
         ],
         action: Literal["browse", "manage"] = "browse",
         project_ref: Reference | None = None,
@@ -373,14 +396,39 @@ def register_activity_tools(
         conversation_ref: Reference | None = None,
         expected_revision: Annotated[int | None, Field(ge=0, strict=True)] = None,
         stored_request_key: Key | None = None,
+        cloud_id: Reference | None = None,
+        space_id: Reference | None = None,
     ) -> CallToolResult:
-        """Open a Durumari workspace or human browser surface.
+        """Open a Durumari workspace or a web screen a person uses. Changes nothing itself.
 
         Surfaces: workspace (plugin UI), projects (cloud/space chooser; conversation_ref,
         expected_revision, request_key), contexts/files/reviews/secrets (resource browser;
         project_ref, request_key, optional resource_id/revision, action browse|manage),
         context_result (confirmed write view; project_ref, request_key, stored_request_key).
+        Web screens (account connections; returns web_url): invitations (invitations the
+        person received), members (cloud_id: members, invitations and permissions),
+        cloud_settings (cloud_id: settings, plan and billing), space_settings (space_id),
+        document (space_id, resource_id: one document, its sharing and publishing),
+        action_requests (requests waiting for the person's approval), account (account
+        settings and billing). Inviting, member and permission changes, billing and
+        publishing happen only when the person does them on that screen.
         """
+        if surface in WEB_SCREENS:
+            screen = getattr(client, "web_screen", None)
+            if not callable(screen):
+                raise ToolError("tool_unavailable")
+            values = {
+                "cloud_id": cloud_id,
+                "space_id": space_id,
+                "context_id": resource_id,
+            }
+            return safe(
+                lambda: screen(
+                    surface, {key: value for key, value in values.items() if value is not None}
+                )
+            )
+        if cloud_id is not None or space_id is not None:
+            raise ToolError("invalid_tool_arguments")
         if surface == "workspace":
             return CallToolResult(
                 content=[TextContent(type="text", text="두루마리 Context 화면을 열었어요.")],
@@ -459,12 +507,14 @@ def register_activity_tools(
             body["revision"] = revision
         return safe(lambda: resources("begin", body))
 
+    # Read-only: every surface returns a screen or a browser task where the person acts;
+    # the call itself changes no Context, member, permission, plan or publication.
     register(
         durumari_open_ui,
         title=ENTRYPOINT_TITLE,
         icons=entrypoint_icons(),
         locales=ENTRYPOINT_LOCALES,
-        destructive=True,
+        read=True,
         meta=ENTRY_META,
         required_scopes=["context:read"],
     )

@@ -6,15 +6,13 @@ import logging
 import os
 import shlex
 import sys
-from importlib.metadata import version
 from pathlib import Path
-from typing import Any, Never
+from typing import TYPE_CHECKING, Any, Never
 
-from durumari_mcp.credentials import (
-    AdapterError,
-    Profile,
-    delete_profile,
-)
+from durumari_mcp.errors import AdapterError
+
+if TYPE_CHECKING:
+    from durumari_mcp.credentials import Profile
 
 
 class Parser(argparse.ArgumentParser):
@@ -51,7 +49,9 @@ def stdin_line(max_bytes: int) -> bytes:
     raise AdapterError("bootstrap_input_too_large")
 
 
-def bootstrap_profile() -> Profile:
+def bootstrap_profile() -> "Profile":
+    from durumari_mcp.credentials import Profile
+
     try:
         frame = json.loads(stdin_line(8192))
         if (
@@ -68,6 +68,8 @@ def bootstrap_profile() -> Profile:
 
 
 def build_parser() -> Parser:
+    from importlib.metadata import version
+
     parser = Parser(prog="durumari-mcp")
     parser.add_argument("--version", action="version", version=version("durumari-mcp"))
     subcommands = parser.add_subparsers(dest="command", required=True, parser_class=Parser)
@@ -195,8 +197,8 @@ def build_parser() -> Parser:
 def hook_parser() -> Parser:
     """Hooks run on every session start, message and stop; their arguments are fixed.
 
-    Building the full parser imports the MCP SDK (about a second), which every
-    submitted message would otherwise wait for.
+    Building the full parser imports every command module, which each submitted
+    message would otherwise wait for.
     """
     parser = Parser(prog="durumari-mcp")
     subcommands = parser.add_subparsers(dest="command", required=True, parser_class=Parser)
@@ -289,6 +291,8 @@ def execute(args: Any) -> None:
         execute_project(args, stdin_line)
         return
     if args.command == "forget":
+        from durumari_mcp.credentials import delete_profile
+
         delete_profile(args.profile)
         print(
             "Durumari credential removed locally; revoke the connection in Durumari too.",

@@ -116,10 +116,10 @@ NETWORK_ERRORS = (ConnectionError, TimeoutError, socket.gaierror, URLError)
 
 # The sentence for a next_action or code that is not a step by itself.
 NEXT_STEPS = {
-    "request_edit": "If the user wants it, ask with durumari_cloud_manage"
-    "(resource=access_request_create, level=edit); managers approve on the web.",
-    "request_access": "If the user wants it, ask with durumari_cloud_manage"
-    "(resource=access_request_create, level=view); managers approve on the web.",
+    "request_edit": "If the user wants it, ask with durumari_space_manage"
+    "(action=access_request, level=edit, project_id); managers approve on the web.",
+    "request_access": "If the user wants it, ask with durumari_space_manage"
+    "(action=access_request, level=view, project_id); managers approve on the web.",
     "reconnect_with_write": "The user reconnects the app with editing allowed.",
     "ask_owner_to_approve_connection": "The cloud owner must allow this connection.",
     "human_approval_required": "Only a person decides, at the returned link.",
@@ -1143,12 +1143,9 @@ def create_context_server(
     if callable(getattr(client, "work_logs", None)):
         from durumari_mcp.work_log_tools import register_work_log_tools
 
-        register_work_log_tools(targeted, register, safe)
-
-    if callable(getattr(client, "work_log_raw", None)):
-        from durumari_mcp.work_log_team_tools import register_work_log_team_tools
-
-        register_work_log_team_tools(targeted, register, safe)
+        register_work_log_tools(
+            targeted, register, safe, collab=callable(getattr(client, "work_log_raw", None))
+        )
 
     if callable(getattr(client, "chat_inbox", None)):
         from durumari_mcp.chat_inbox_tools import register_chat_inbox_tools
@@ -1186,6 +1183,9 @@ def create_context_server(
         register_my_work(my_work, register)
     projects = getattr(client, "projects", None)
     resources = getattr(client, "resources", None)
+    places = getattr(client, "places", None)
+    cloud_admin = getattr(client, "cloud_admin", None)
+    access_requests = getattr(client, "access_requests", None)
     from durumari_mcp.project_tools import register_project_tools
 
     register_project_tools(
@@ -1193,10 +1193,10 @@ def create_context_server(
         register,
         targeted=targeted,
         resources=resources if callable(resources) else None,
+        places=places if callable(places) else None,
+        cloud_admin=cloud_admin if callable(cloud_admin) else None,
+        access_requests=access_requests if callable(access_requests) else None,
     )
-    places = getattr(client, "places", None)
-    cloud_admin = getattr(client, "cloud_admin", None)
-    access_requests = getattr(client, "access_requests", None)
     if callable(places) or callable(cloud_admin) or callable(access_requests):
         from durumari_mcp.cloud_admin_tools import register_cloud_admin_tools
 
@@ -1220,16 +1220,12 @@ def create_context_server(
     if callable(resources):
         from durumari_mcp.import_tools import register_import_tools
 
-        register_import_tools(resources, register)
+        # A remote connector cannot seal Notion pages on a device: the server seals (#404).
+        register_import_tools(resources, register, local=local_sources)
         if local_sources:
             from durumari_mcp.local_import_tools import register_local_import_tools
 
             register_local_import_tools(resources, register)
-        else:
-            # A remote connector cannot seal on a device: the server seals (durumari#404).
-            from durumari_mcp.local_import_tools import register_server_notion_tool
-
-            register_server_notion_tool(resources, register)
     proposals = getattr(client, "proposals", None)
     if callable(proposals):
         from durumari_mcp.proposal_tools import register_proposal_tools

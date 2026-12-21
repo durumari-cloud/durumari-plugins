@@ -7,11 +7,12 @@ import sys
 import threading
 import time
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from durumari_mcp import hook_recovery, prompt_context, request_notices
+from durumari_mcp import hook_recovery, policy_notice, prompt_context, request_notices
 from durumari_mcp.credentials import AdapterError
 from durumari_mcp.hook_recovery import (
     HUMAN_ACTION_ERRORS,
@@ -348,6 +349,8 @@ def _save_snapshot(profile: str, project_id: str, index: dict[str, Any]) -> None
         "items": [item for item in index["items"][:30] if isinstance(item, dict)],
         "truncated": bool(index.get("truncated")),
         "next_after": index.get("next_after"),
+        # The per-message Policy check sends it back as known_sha256 (#900).
+        "sha256": policy_notice.index_sha256(index),
         "response_language": _response_language(index),
         "team_language": _documents_language(index),
         "prompt_context_depth": prompt_context.normalize_depth(index.get("prompt_context_depth")),
@@ -357,6 +360,28 @@ def _save_snapshot(profile: str, project_id: str, index: dict[str, Any]) -> None
         "account_display_name": _single_line(index.get("account_display_name"), 80),
         "saved_at": time.time(),
     }
+    _write_snapshot(profile, value)
+
+
+def _refresh_snapshot_policies(profile: str, project_id: str, page: dict[str, Any]) -> None:
+    """Replace the Policy rows with a newer index page; the rest keeps its saved time."""
+    # Read again: another chat's session start may have saved a newer snapshot meanwhile.
+    snapshot = _load_snapshot(profile, project_id)
+    if snapshot is None:
+        return
+    _write_snapshot(
+        profile,
+        {
+            **snapshot,
+            "items": [item for item in page["items"][:30] if isinstance(item, dict)],
+            "truncated": bool(page.get("truncated")),
+            "next_after": page.get("next_after"),
+            "sha256": policy_notice.index_sha256(page),
+        },
+    )
+
+
+def _write_snapshot(profile: str, value: dict[str, Any]) -> None:
     path = _snapshot_path(profile)
     try:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -407,6 +432,17 @@ def _bound_snapshot(profile: str, cwd: str) -> dict[str, Any] | None:
         return _load_snapshot(profile, manifest["project_id"])
     except (AdapterError, OSError, ValueError):
         return None
+
+
+def _emit_cached_policy_notice(args: Any, payload: dict[str, Any], cwd: str) -> None:
+    """Without a connection, matching Policies still show from the cache (#900)."""
+    snapshot = _bound_snapshot(args.profile, cwd)
+    if snapshot is None:
+        return
+    check = policy_notice.Check(None, payload, snapshot, name=args.profile, client=args.client)
+    injected = policy_notice.with_notice(None, check, cached_at=_cached_at(snapshot))
+    if injected:
+        _emit_hook_json(injected)
 
 
 def _disconnected_message(snapshot: dict[str, Any] | None) -> str:
@@ -751,7 +787,9 @@ def _project_hook(args: Any, payload: dict[str, Any], event: str) -> None:
     status = recovery.status()
     if status and recovery.cooling_down(status):
         if event == "UserPromptSubmit":
-            return  # SessionStart already said the connection is down.
+            # SessionStart already said the connection is down.
+            _emit_cached_policy_notice(args, payload, cwd)
+            return
         if event == "SessionStart" and (
             recovery.defer(status["reason"], session, cached=True) or compacted
         ):
@@ -770,6 +808,10 @@ def _project_hook(args: Any, payload: dict[str, Any], event: str) -> None:
             snapshot = _load_snapshot(args.profile, gateway.profile.project_id)
             # Runs beside the search, within the same deadline.
             requests = request_notices.PendingIndex(gateway, payload.get("prompt"))
+            # Approved corrections warn whatever the related-Context level is (#900).
+            policies = policy_notice.Check(
+                gateway, payload, snapshot, name=args.profile, client=args.client
+            )
             injected = prompt_context.prompt_context(
                 gateway,
                 payload,
@@ -779,6 +821,14 @@ def _project_hook(args: Any, payload: dict[str, Any], event: str) -> None:
             )
             injected = request_notices.with_updates(
                 injected, requests, args.profile, gateway.profile.project_id
+            )
+            injected = policy_notice.with_notice(
+                injected,
+                policies,
+                cached_at=_cached_at(snapshot) if snapshot else None,
+                refresh=partial(
+                    _refresh_snapshot_policies, args.profile, gateway.profile.project_id
+                ),
             )
             if injected:
                 _emit_hook_json(injected)
@@ -814,6 +864,8 @@ def _project_hook(args: Any, payload: dict[str, Any], event: str) -> None:
             and (recovery.defer(reason, session) or compacted)
         ):
             _emit_hook_json(_hook_notice(args, payload, reason, cwd))
+        elif event == "UserPromptSubmit":
+            _emit_cached_policy_notice(args, payload, cwd)
 
 
 def execute_project(args: Any, stdin_line: Any) -> None:
