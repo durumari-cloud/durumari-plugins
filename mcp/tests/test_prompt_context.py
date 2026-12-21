@@ -386,6 +386,35 @@ def test_user_choice_wins_over_an_off_project_default(local_state, monkeypatch, 
     assert "depth=light" in capsys.readouterr().out
 
 
+def test_matching_policy_leads_the_one_block_with_related_context(local_state, monkeypatch, capsys):
+    # #900: an approved correction is one more part of the same additionalContext.
+    policy = {
+        "id": "policy-1",
+        "revision": 5,
+        "title": "플러그인 스킬은 재정의하지 않는다",
+        "when": "플러그인 스킬을 고칠 때",
+        "approved": "2026-12-18 김두루",
+        "targets": ["keyword:플러그인 스킬"],
+    }
+    project_cli._save_snapshot("team", "project", {"items": [policy], "sha256": "a" * 64})
+    gateway = Gateway(local_state)
+    monkeypatch.setattr(
+        gateway,
+        "context_request",
+        lambda path, original=gateway.context_request: (
+            {"unchanged": True, "sha256": "a" * 64} if "known_sha256" in path else original(path)
+        ),
+    )
+    question = payload(local_state, "플러그인 스킬 재정의 결정이 뭐였지?")
+    hook(monkeypatch, gateway, question)
+    text = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    assert text.startswith("- 플러그인 스킬을 고칠 때 -> ") and "[policy-1@5]" in text
+    assert text.index("[policy-1@5]") < text.index("[aaaa1111@r2]")
+
+    hook(monkeypatch, gateway, question)
+    assert capsys.readouterr().out == ""  # Both kinds are remembered in the session state.
+
+
 def test_unexpected_prompt_hook_failure_never_blocks_the_message(local_state, monkeypatch, capsys):
     def broken(*args, **kwargs):
         raise RuntimeError("bug")

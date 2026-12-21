@@ -228,23 +228,93 @@ def deliver(
     return result
 
 
+# Teammate handoff requests (#225), file/branch claims (#226) and raw material (#230): the
+# former durumari_work_log_collab, folded into the read and write tools by action.
+COLLAB_READS = ("raw_read", "request_list", "claim_list", "claim_check_git")
+COLLAB_WRITES = (
+    "raw_delete",
+    "raw_delete_mine",
+    "raw_visibility",
+    "raw_set_policy",
+    "request_create",
+    "request_respond",
+    "request_decline",
+    "claim",
+    "claim_release",
+)
+COLLAB_ACTIONS = frozenset(COLLAB_READS + COLLAB_WRITES)
+Id = Annotated[str, Field(min_length=1, max_length=36, pattern=r"^[A-Za-z0-9-]+$")]
+
+
+def collab_call(
+    targeted: Any, project_ref: Any, target_project_id: Any, action: str, body: dict[str, Any]
+) -> dict[str, Any]:
+    """Send one collaboration action to the client's raw, request or claim operation."""
+    values = {key: value for key, value in body.items() if value is not None}
+    target = targeted(project_ref, target_project_id)
+    if action.startswith("raw_"):
+        result: dict[str, Any] = target.work_log_raw(action.removeprefix("raw_"), values)
+        return result
+    if action.startswith("request_"):
+        result = target.work_log_requests(action.removeprefix("request_"), values)
+        return result
+    claim_action = {"claim_list": "list", "claim": "claim"}.get(
+        action, action.removeprefix("claim_")
+    )
+    result = target.work_log_claims(claim_action, values)
+    return result
+
+
 def register_work_log_tools(
-    targeted: Any, register: Any, safe: Callable[[Callable[[], dict[str, Any]]], CallToolResult]
+    targeted: Any,
+    register: Any,
+    safe: Callable[[Callable[[], dict[str, Any]]], CallToolResult],
+    *,
+    collab: bool = False,
 ) -> None:
+    """`collab` adds the request, claim and raw-material actions (clients that implement
+    work_log_raw, work_log_requests and work_log_claims)."""
+
     def require_arg(value: Any) -> Any:
         if value is None:
             raise AdapterError("invalid_tool_arguments")
         return value
 
+    read_actions = ("list", "read", "revision", "operation") + (COLLAB_READS if collab else ())
+    write_actions = ("create", "update", "import") + (COLLAB_WRITES if collab else ())
+    ReadAction = Literal[read_actions]  # type: ignore[valid-type]
+    WriteAction = Literal[write_actions]  # type: ignore[valid-type]
+    read_help = (
+        "list, read, revision or operation"
+        + (
+            "; raw_read (raw material), request_list (teammate requests), claim_list "
+            "(file/branch claims) or claim_check_git (overlap check for a Git state)"
+            if collab
+            else ""
+        )
+        + "."
+    )
+    write_help = (
+        "create, update or import"
+        + (
+            "; raw_delete, raw_delete_mine, raw_visibility, raw_set_policy (raw material), "
+            "request_create, request_respond, request_decline (teammate requests), claim or "
+            "claim_release (file/branch claims)"
+            if collab
+            else ""
+        )
+        + "."
+    )
+
     def durumari_work_log_read(
-        action: Annotated[
-            Literal["list", "read", "revision", "operation"],
-            Field(description="list, read, revision, or operation."),
-        ] = "read",
+        action: Annotated[ReadAction, Field(description=read_help)] = "read",
         work_log_id: Annotated[Ref | None, Field(description="Work log UUID.")] = None,
         view: Annotated[
-            Literal["handoff"] | None,
-            Field(description="Set 'handoff' on read for a compact task-takeover bundle."),
+            Literal["handoff", "records", "items", "policy"] | None,
+            Field(
+                description="read: 'handoff' for a compact task-takeover bundle. raw_read: "
+                "records (default), items (needs raw_id) or policy."
+            ),
         ] = None,
         revision: Annotated[
             int | None, Field(ge=1, strict=True, description="Revision number to read.")
@@ -256,9 +326,35 @@ def register_work_log_tools(
             dict[str, Any] | None,
             Field(description="Optional filter and cursor object for list."),
         ] = None,
+        raw_id: Annotated[Id | None, Field(description="Raw record ID for raw_read.")] = None,
+        after: Annotated[
+            int, Field(ge=0, description="raw_read: records after this position.")
+        ] = 0,
+        branch: Annotated[
+            str | None, Field(max_length=500, description="claim_check_git: branch name.")
+        ] = None,
+        dirty_files: Annotated[
+            list[str] | None,
+            Field(max_length=200, description="claim_check_git: changed file paths."),
+        ] = None,
+        head_sha: Annotated[
+            str | None, Field(max_length=64, description="claim_check_git: HEAD commit.")
+        ] = None,
+        base_sha: Annotated[
+            str | None, Field(max_length=64, description="claim_check_git: base commit.")
+        ] = None,
+        session_ref: Annotated[
+            str | None,
+            Field(
+                min_length=1,
+                max_length=256,
+                description="read with view='handoff': your own session reference, so the "
+                "session holding the work is not told to wait for itself.",
+            ),
+        ] = None,
         project_ref: Annotated[
             Ref | None,
-            Field(description="Opaque project reference from durumari_space."),
+            Field(description="Opaque project reference of the conversation's selected space."),
         ] = None,
         target_project_id: Annotated[
             Ref | None,
@@ -270,6 +366,28 @@ def register_work_log_tools(
         Actions: list (filters), read (work_log_id, optional view='handoff'),
         revision (work_log_id, revision), operation (request_key).
         """
+        if action in COLLAB_ACTIONS:
+            if action not in read_actions:
+                return safe(lambda: (_ for _ in ()).throw(AdapterError("invalid_tool_arguments")))
+            if action == "raw_read":
+                body: dict[str, Any] = {
+                    "view": view if view in {"records", "items", "policy"} else "records",
+                    "work_log_id": work_log_id,
+                    "raw_id": raw_id,
+                    "after": after,
+                }
+            elif action == "request_list":
+                body = {"work_log_id": work_log_id}
+            elif action == "claim_check_git":
+                body = {
+                    "branch": branch,
+                    "dirty_files": dirty_files,
+                    "head_sha": head_sha,
+                    "base_sha": base_sha,
+                }
+            else:
+                body = {}
+            return safe(lambda: collab_call(targeted, project_ref, target_project_id, action, body))
         if action == "list":
             return safe(
                 lambda: targeted(project_ref, target_project_id).work_logs(
@@ -292,26 +410,50 @@ def register_work_log_tools(
                     "operation", {"request_key": require_arg(request_key)}
                 )
             )
+        if view not in {None, "handoff"}:
+            return safe(lambda: (_ for _ in ()).throw(AdapterError("invalid_tool_arguments")))
         return safe(
             lambda: targeted(project_ref, target_project_id).work_logs(
                 "read",
                 {
                     "work_log_id": require_arg(work_log_id),
-                    **({"body": {"view": view}} if view else {}),
+                    **(
+                        {
+                            "body": {
+                                "view": view,
+                                **({"session_ref": session_ref} if session_ref else {}),
+                            }
+                        }
+                        if view
+                        else {}
+                    ),
                 },
             )
         )
 
+    if collab:
+        durumari_work_log_read.__doc__ = (
+            "List, read, inspect a revision, or recover a write receipt for work logs; read "
+            "raw material, teammate requests and file/branch claims.\n\n"
+            "Actions: list (filters), read (work_log_id, optional view='handoff'), "
+            "revision (work_log_id, revision), operation (request_key), raw_read "
+            "(work_log_id with view records or items and raw_id, after; or view=policy), "
+            "request_list (work_log_id), claim_list, claim_check_git (branch, dirty_files, "
+            "head_sha, base_sha). A raw_read of content is recorded as read by you."
+        )
+
     def durumari_work_log_write(
-        action: Annotated[
-            Literal["create", "update", "import"],
-            Field(description="create, update, or import."),
-        ],
+        action: Annotated[WriteAction, Field(description=write_help)],
         request_key: Annotated[
-            Key,
-            Field(description="Unique idempotency key for safe write retries."),
-        ],
-        work_log_id: Annotated[Ref | None, Field(description="Work log UUID for update.")] = None,
+            Key | None,
+            Field(
+                description="Unique idempotency key for safe retries; needed by create, "
+                "update and import."
+            ),
+        ] = None,
+        work_log_id: Annotated[
+            Ref | None, Field(description="Work log UUID for update, request_* and claim.")
+        ] = None,
         body: Annotated[
             dict[str, Any] | None,
             Field(description="Work log payload for create or update (needs base_revision)."),
@@ -322,9 +464,49 @@ def register_work_log_tools(
         source_revision: Annotated[
             int | None, Field(ge=1, strict=True, description="Source revision to import.")
         ] = None,
+        raw_id: Annotated[
+            Id | None, Field(description="Raw record ID for raw_delete or raw_visibility.")
+        ] = None,
+        visibility: Annotated[
+            Literal["private", "space"] | None,
+            Field(description="raw_visibility: who may read the raw record."),
+        ] = None,
+        allowed: Annotated[
+            bool | None, Field(description="raw_set_policy: whether the space accepts raw uploads.")
+        ] = None,
+        recipient_id: Annotated[
+            Id | None, Field(description="request_create: the teammate's user ID.")
+        ] = None,
+        request_id: Annotated[
+            Id | None, Field(description="request_respond or request_decline: the request ID.")
+        ] = None,
+        summary: Annotated[
+            str | None, Field(max_length=2000, description="request_create: what is asked.")
+        ] = None,
+        note: Annotated[
+            str | None,
+            Field(max_length=2000, description="request_respond or request_decline: a note."),
+        ] = None,
+        agent: Annotated[
+            str | None,
+            Field(max_length=100, description="request_* or claim: the Agent's name."),
+        ] = None,
+        resource_kind: Annotated[
+            Literal["file", "branch"] | None, Field(description="claim: file or branch.")
+        ] = None,
+        resource_key: Annotated[
+            str | None, Field(max_length=500, description="claim: the file path or branch.")
+        ] = None,
+        claim_id: Annotated[Id | None, Field(description="claim_release: the claim ID.")] = None,
+        ttl_seconds: Annotated[
+            int | None, Field(ge=30, le=86400, description="claim: lifetime in seconds.")
+        ] = None,
+        session_ref: Annotated[
+            str | None, Field(max_length=256, description="claim: the Agent session reference.")
+        ] = None,
         project_ref: Annotated[
             Ref | None,
-            Field(description="Opaque project reference from durumari_space."),
+            Field(description="Opaque project reference of the conversation's selected space."),
         ] = None,
         target_project_id: Annotated[
             Ref | None,
@@ -332,6 +514,39 @@ def register_work_log_tools(
         ] = None,
     ) -> CallToolResult:
         """Create, update, or import a work record with a stable request_key."""
+        if action in COLLAB_ACTIONS:
+            if action not in write_actions:
+                return safe(lambda: (_ for _ in ()).throw(AdapterError("invalid_tool_arguments")))
+            if action.startswith("raw_"):
+                values: dict[str, Any] = {
+                    "raw_id": raw_id,
+                    "visibility": visibility,
+                    "allowed": allowed,
+                }
+            elif action.startswith("request_"):
+                values = {
+                    "work_log_id": work_log_id,
+                    "recipient_id": recipient_id,
+                    "request_id": request_id,
+                    "summary": summary,
+                    "note": note,
+                    "agent": agent,
+                }
+            else:
+                values = {
+                    "resource_kind": resource_kind,
+                    "resource_key": resource_key,
+                    "claim_id": claim_id,
+                    "work_log_id": work_log_id,
+                    "ttl_seconds": ttl_seconds,
+                    "agent": agent,
+                    "session_ref": session_ref,
+                }
+            return safe(
+                lambda: collab_call(targeted, project_ref, target_project_id, action, values)
+            )
+        if request_key is None:
+            return safe(lambda: (_ for _ in ()).throw(AdapterError("invalid_tool_arguments")))
         if action == "create":
             return safe(
                 lambda: targeted(project_ref, target_project_id).work_logs(
@@ -360,6 +575,19 @@ def register_work_log_tools(
                     },
                 },
             )
+        )
+
+    if collab:
+        durumari_work_log_write.__doc__ = (
+            "Create, update, or import a work record with a stable request_key; send or "
+            "answer a teammate request, claim or release a file or branch, or delete raw "
+            "material or change who may read it.\n\n"
+            "raw_delete (raw_id) and raw_delete_mine remove raw records permanently; "
+            "raw_visibility (raw_id, visibility); raw_set_policy (allowed) is for a space "
+            "owner. request_create (work_log_id, recipient_id, summary) notifies the teammate "
+            "inside Durumari; request_respond or request_decline (work_log_id, request_id, "
+            "note). claim (resource_kind, resource_key, work_log_id, ttl_seconds); "
+            "claim_release (claim_id)."
         )
 
     register(

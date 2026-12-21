@@ -331,9 +331,11 @@ def register_skill_tools(
             project_ref: ProjectRef | None = None,
             target_project_id: Id | None = None,
         ) -> dict[str, Any]:
-            """Publish, update, delete, share, import, select, adopt, or link shared Skills.
+            """Publish, update, delete, import, select, adopt, or link shared Skills.
 
-            share and set_required return a secure settings link for browser confirmation.
+            set_required, and share where this connection offers it, return a secure
+            settings link; nothing changes until a person confirms there. import_git and
+            import_npm fetch the package from the outside service.
             """
             if action == "operation":
                 if not getattr(gateway, "supports_operation_recovery", False):

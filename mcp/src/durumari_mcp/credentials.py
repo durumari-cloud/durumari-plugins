@@ -8,13 +8,10 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
+from durumari_mcp.errors import AdapterError as AdapterError
 from durumari_mcp.legacy import PLUGIN_SERVICE_V1
 
 SERVICE = "DURUMARI.MCP.PluginCredential.v1"
-
-
-class AdapterError(Exception):
-    """Only fixed, value-free error codes may cross the stdio boundary."""
 
 
 class Profile(BaseModel):

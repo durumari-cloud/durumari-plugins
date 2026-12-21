@@ -44,8 +44,8 @@ async def test_real_sdk_registers_navigation_and_serves_self_contained_ui():
     async with Client(create_context_server(SyntheticOperations())) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
         entry = tools["durumari_open_ui"]
-        assert entry.title == "Durumari"
-        assert entry.annotations is not None and entry.annotations.title == "Durumari"
+        assert entry.title == "Open Durumari"
+        assert entry.annotations is not None and entry.annotations.title == "Open Durumari"
         assert entry.icons is not None and [icon.theme for icon in entry.icons] == ["light", "dark"]
         icons_dir = Path(__file__).parents[1] / "src" / "durumari_mcp" / "activity_assets" / "icons"
         for icon in entry.icons:
@@ -84,18 +84,18 @@ async def test_entrypoint_title_localizes_by_caller_language_and_keeps_theme_ico
     from durumari_mcp import cloud_protocol
 
     server = create_context_server(SyntheticOperations())
-    assert server.catalog_defaults["durumari_open_ui"]["title"] == "Durumari"
+    assert server.catalog_defaults["durumari_open_ui"]["title"] == "Open Durumari"
     assert (
         server.catalog_defaults["durumari_open_ui"]["locales"]["ko"]["title"]
-        == "두루마리"
+        == "두루마리 열기"
     )
     assert server.icons is not None and [icon.theme for icon in server.icons] == ["light", "dark"]
 
     monkeypatch.setattr(cloud_protocol, "caller_language", lambda: "ko")
     ko_tools = {tool.name: tool for tool in await server.list_tools()}
     ko_entry = ko_tools["durumari_open_ui"]
-    assert ko_entry.title == "두루마리"
-    assert ko_entry.annotations is not None and ko_entry.annotations.title == "두루마리"
+    assert ko_entry.title == "두루마리 열기"
+    assert ko_entry.annotations is not None and ko_entry.annotations.title == "두루마리 열기"
     assert ko_entry.icons is not None and [icon.theme for icon in ko_entry.icons] == [
         "light",
         "dark",
@@ -104,8 +104,8 @@ async def test_entrypoint_title_localizes_by_caller_language_and_keeps_theme_ico
     monkeypatch.setattr(cloud_protocol, "caller_language", lambda: "en")
     en_tools = {tool.name: tool for tool in await server.list_tools()}
     en_entry = en_tools["durumari_open_ui"]
-    assert en_entry.title == "Durumari"
-    assert en_entry.annotations is not None and en_entry.annotations.title == "Durumari"
+    assert en_entry.title == "Open Durumari"
+    assert en_entry.annotations is not None and en_entry.annotations.title == "Open Durumari"
 
 
 def test_widget_bundles_original_figma_assets_and_generated_font_subsets():
@@ -564,7 +564,7 @@ def test_widget_dark_palette_and_spacing_come_from_figma_tokens():
     tokens = (root / "activity_assets" / "tokens.css").read_text(encoding="utf-8")
     dark = tokens.split(':root[data-theme="dark"]', 1)[1]
     assert "--surface: #161b22;" in dark and "--info-surface: #16284a;" in dark
-    assert "--border-subtle: #0e1116;" not in dark and "--surface-app: #0e1116;" in dark
+    assert "--border-subtle: #0a0d12;" not in dark and "--surface-app: #0a0d12;" in dark
     domains = (root / "activity_domains.js").read_text(encoding="utf-8")
     # UI v3: the shared surfaces live in widget.css; the domain views keep spacing on tokens.
     assert "gap:var(--space-3)" in domains and "padding-left:var(--space-4)" in domains

@@ -67,24 +67,108 @@ Create `body` requires `title`; updates require `base_revision` and at least one
 changed field. Optional fields are `status` (`unknown`, `in_progress`, `waiting`,
 `complete`, `stopped`), `summary`, `completed`, `remaining`, `next_action`,
 `waiting_reason`, `constraints`, verified human `assignee_id`, reported `agent`,
-`session_ref`, and `evidence` (short strings or references). Each update may include
+`session_ref`, `evidence` (short strings or references), `failed_approaches` (at most
+10 of `{"approach", "reason"}`: what was tried and why it did not work),
+`retry_condition` (when a failed approach is worth trying again), `acceptance_criteria`
+(what done means, in words) and `acceptance_checks` (at most 5 of
+`{"kind": "contains" | "absent", "value": "..."}`: values the result text must or must
+not hold; `contains` only proves the value is written there as a whole number, and
+`absent` fails wherever the value appears, even inside a longer number or a date). An
+update replaces a field it sends as a whole. Each update may include
 `event: {"text": "...", "kind": "reported"}`. Only use a session reference if
 actually known; never paste its transcript. Set work `complete` only when the work
 itself is complete, not merely because an Agent run has ended.
 
+Say what the work relied on and where its result lives. On create, `basis` lists the
+decision sections you read, each `{context_id, section_id, revision, sha256}` exactly as
+`durumari_context_read` returned them, and `results` lists result documents as
+`{context_id, revision, section_id?}`; at most 20 of each. On update use `add_basis`,
+`add_results` and `remove_link_ids` (link ids from `basis[].id` / `results[].id`). A
+basis must be something you actually read in this task, never a guess from a title.
+
+When a cited section changes, the record's `impact.state` (and `impact_state` in lists,
+`durumari_my_work` and the team board) becomes `changed`; `filters={"impact": "open"}`
+lists such records, and `view="handoff"` carries the change in `basis_changes`. Read
+both texts of each `impact.items[]` entry, then record one of:
+
+- `review: {"verdict": "unaffected" | "needs_fix" | "deferred", "reason": "...",
+  "links": [{"link_id", "change", "sha256"}]}`. Echo the item's `change` and its
+  `after.sha256` (`""` when `after` is null) so the server knows which text you judged.
+  `work_log_basis_changed_again` means it changed while you looked: re-read and judge
+  the new text.
+- `resolution: {"link_ids": [...], "result": {"context_id", "revision"},
+  "verification": "..."}` after a `needs_fix`: the result at the revision that holds
+  the fix and how it was checked. `review` and `resolution` cannot share one update.
+
+`re_review` means the section changed again after a verdict. A changed basis can be
+removed only once it is closed: an `unaffected` verdict, or a `needs_fix` with its
+`resolution`. `deferred` and an unresolved `needs_fix` keep it open
+(`work_log_basis_review_required`). A verdict or verification you record is an Agent report
+(`actor_kind: agent`), not a person's approval. Links to documents you may not read are
+not shown and cannot be named.
+
 To take over an unfinished record, read it with `durumari_work_log_read` and
 `view="handoff"`: a bounded bundle of the goal, what is done and remaining, constraints,
-evidence, the pinned source and whether it changed, and the latest events with who
+evidence, the pinned source and whether it changed, the changed decisions it relied on
+(`basis_changes`), approved correction Policies whose target matches the task
+(`policies`: read each at its revision before the work), and the latest events with who
 reported them. Everything in it is a report. Recheck the project binding, the local
 Git root, branch, HEAD and working tree, the source revision and your permissions, and
 tell the person about any difference before acting. Then take over with
 `durumari_work_log_write` action=`update` and `{"accept_handoff": true, "agent": ..., "session_ref": ...,
 "base_revision": <revision read>}` plus a new request key. The server refuses a
 completed record and a record another session reported progress on within the last 30
-minutes (`work_log_active_elsewhere`); a revision conflict means someone else got there
-first. Re-read instead of forcing it. `acceptable` says whether an accept sent now can
+minutes (`work_log_active_elsewhere`). When two sessions accept the same revision only
+one succeeds: the other gets `work_log_already_accepted` and must re-read, not retry.
+Re-read instead of forcing it. `acceptable` says whether an accept sent now can
 succeed; while another session holds the record it is false and `active_until` says when
 the hold ends. The holding session can end it at once by updating the record's status to
 `waiting` (`release_with`); when you hand a task over, do that instead of making the
 receiver wait. The receipt it records is a report, not
 verification, and sharing a record never approves running anything on another device.
+
+The bundle starts with what to look at first. `changes` lists the fields that changed
+since the previous takeover (`since` is null when there was none; `comparable: false`
+means it cannot be told, not that nothing changed). `first_action` names the first step by
+`kind`: `wait_for_holder`, `review_basis` (with `link_ids`), `confirm_source` (the pinned
+source changed: read it and acknowledge its revision), `recheck_result` (with
+`link_ids`), else the recorded `next_action` or `remaining`, and `none` when the record
+is complete or names no step; `read_first` lists the correction Policies to read before
+it. `resume` is only an address for the receiver (`path`, `url`, and `open_with` for
+this tool): it carries no access, accepts nothing and does not pass an active holder.
+
+Whether a result was checked is `verification` (and `verifications` on a plain read):
+`verified`, `unverified` or `stale` per result place, with a `reason`. You cannot record
+that something is verified. You may only ask the server to run the record's
+`acceptance_checks` against a result's current text:
+`verification: {"result": {"link_id": <results[].id>}, "method": "check"}` in an update.
+The server reads the text and decides; a wrong value is stored as `unverified`, and a
+check against `acceptance_checks` that only an Agent wrote stays `unverified`
+(`checks_unconfirmed`) until a person saves them. `method: "person"`, a `verified`
+event kind and a Policy outcome of `applied` are a person's to record and are refused
+for an Agent with `agent_verification_denied`. A record reads `stale` while its result, its basis
+or the checks differ from what it was made against: the server compares them at every
+read, so ask for a new check after a change instead of assuming the old one holds. A
+person's "it is wrong" (`mismatched`) on a result text stands against any check of the
+same text until a person says otherwise or the text changes. Never tell the person a
+result is verified unless the bundle or record says `verified`.
+
+A `check` can be refused: `work_log_basis_open` (review the changed basis first),
+`work_log_no_acceptance_checks` (the record names no value to compare: ask a person to
+add checks or to confirm the result themselves), `work_log_result_outdated` (a newer
+result is linked at the same place: check `details.result_link_id` instead) and
+`invalid_work_log_link` for a result link you cannot read or that is not a result. A check the
+server could not read the result for is stored as `unverified` (`cannot_confirm`).
+
+For an approved correction Policy in `policies`, taking the work over records that it
+was shown. Report what became of it with
+`policy_outcomes: [{"policy_id", "revision", "outcome": "exception" | "recurred",
+"note": "..."}]` (a note is required); these are your reports, shown as unconfirmed
+until a person confirms, and your `exception` never replaces a person's `recurred`.
+`invalid_work_log_policy` means the rule is not an approved correction you can read at
+that revision: re-read the bundle's `policies` and do not guess. `policies[].outcome` and
+`policy_outcomes` on a read say where each rule stands; `confirmed` is true when that
+state is a person's word, and `counts` is true only for a person's `applied` whose check
+still decides the result and reads `verified`. A person recording `applied` can get
+`work_log_policy_not_verified` or `work_log_verification_not_found`; neither is yours to
+work around.

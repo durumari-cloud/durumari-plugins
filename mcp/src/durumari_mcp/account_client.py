@@ -125,6 +125,10 @@ class AccountContextClient:
         return self.request("/api/v2/agent/context/unified-search", body=body)
 
     def my_work(self, body: dict[str, Any]) -> dict[str, Any]:
+        # The device route lists open work only; notifications, approvals and document
+        # views are on the hosted connection.
+        if "action" in body:
+            raise AdapterError("tool_unavailable")
         return self.request("/api/v2/agent/context/my-work", body=body)
 
     def glossary(self, action: str, body: dict[str, Any]) -> dict[str, Any]:

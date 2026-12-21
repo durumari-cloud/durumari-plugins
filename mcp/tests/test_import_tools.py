@@ -1,4 +1,4 @@
-"""The import tool only opens a bound browser task; source text never crosses it."""
+"""The import tool opens a bound browser task, or hands Notion pages to one (one tool)."""
 
 import json
 
@@ -9,6 +9,7 @@ from durumari_mcp.credentials import AdapterError
 from durumari_mcp.import_tools import Reference, register_import_tools
 
 REF = "11111111-1111-1111-1111-111111111111"
+PAGE = {"id": "1f2e3d4c5b6a49788796a5b4c3d2e1f0", "title": "합성 페이지", "body": "본문"}
 
 
 def registered(result=None, failure=None):
@@ -31,8 +32,9 @@ def test_tool_binds_import_manage_to_the_conversation_project():
     calls, tools = registered()
     fn, options = tools["durumari_context_import"]
     assert options == {
-        "title": "Migrate selected source material",
+        "title": "Import selected source material for a person's review",
         "read": False,
+        "idempotent": False,
         "required_scopes": ["context:read", "context:write"],
     }
     result = fn(REF, "same-retry")
@@ -42,10 +44,18 @@ def test_tool_binds_import_manage_to_the_conversation_project():
     })]
 
 
-def test_tool_takes_no_source_body_or_selection():
+def test_browser_action_takes_no_source_body_and_notion_takes_only_pages():
     _, tools = registered()
     fn, _ = tools["durumari_context_import"]
-    assert set(fn.__annotations__) - {"return"} == {"project_ref", "request_key"}
+    assert set(fn.__annotations__) - {"return"} == {
+        "project_ref", "request_key", "action", "approved_by_person", "pages", "databases",
+    }
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    with pytest.raises(ToolError):
+        fn(REF, "k", "browser", True)
+    with pytest.raises(ToolError):
+        fn(REF, "k", "notion_prepare")
 
 
 @pytest.mark.parametrize(

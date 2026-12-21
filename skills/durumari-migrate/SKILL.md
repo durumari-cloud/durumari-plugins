@@ -57,15 +57,16 @@ Notion zip or a separate Notion connection. The source stays unchanged, only wha
 person picks in the browser is saved, earlier imports are skipped and secret-looking
 pages are dropped, as with every import.
 
-Notion MCP or Notion connector (`durumari_notion_import_prepare` is listed; a local account
-connection and a remote connector such as claude.ai or ChatGPT list the same tool):
+Notion MCP or Notion connector (`durumari_context_import` action `notion_prepare`; a local
+account connection and a remote connector such as claude.ai or ChatGPT take the same input):
 
 1. Confirm the scope with the person: which pages or databases, at most 50 pages per
    import. Do not crawl a whole workspace on your own. On a remote connector every page
    body goes through your own tool call, so hand over about 10 to 20 pages per call and
    call again (a new `request_key`, a new review) for the rest.
 2. Fetch each page with the Notion MCP. For a database, fetch its rows too.
-3. Call `durumari_notion_import_prepare` with `approved_by_person: true` and, per page:
+3. Call `durumari_context_import` with `action: "notion_prepare"`, `approved_by_person: true`
+   and, per page:
    - `id`: the Notion page ID or URL; `title`; `body`: the page content as Markdown
      without the property block (keep links to other Notion pages as they are; the tool
      turns links to pages of the same call into Context links).
@@ -93,8 +94,8 @@ MCP (or `durumari_local_import_sources`, which lists vaults the Obsidian app kno
 call `durumari_local_import_prepare` with that `vault_paths` entry ("Candidates from this
 device"). It keeps wiki links as relations and never sends note text through the model.
 
-Without `durumari_notion_import_prepare` or a Notion MCP, use `durumari_context_import` and
-let the person add a Notion export or connect Notion in the browser.
+Without a Notion MCP, use `durumari_context_import` (default action `browser`) and let the
+person add a Notion export or connect Notion in the browser.
 
 ## Not part of migration
 

@@ -67,7 +67,7 @@ def register_board_tools(
         object_ids: Annotated[list[ObjectId], Field(min_length=1, max_length=50)] | None = None,
         body: Annotated[str, Field(min_length=1, max_length=10000)] | None = None,
     ) -> CallToolResult:
-        """Change a board when the person asked for it.
+        """Create, change or delete a whiteboard of a cloud.
         create: request_key, title, space_id; the same request_key answers with the first
         board (replayed=true).
         operate: board_id, operation={operation_id, object_id, expected_version, value}

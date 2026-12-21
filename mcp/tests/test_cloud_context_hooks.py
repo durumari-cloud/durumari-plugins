@@ -241,3 +241,15 @@ def test_account_covers_accepts_a_real_account_profile(monkeypatch):
         "durumari_mcp.account_credentials.load_account_profile", lambda name: expired
     )
     assert not project_cli._account_covers("claude", "workspace_out_of_scope")
+
+
+def test_snapshot_keeps_the_index_hash_and_correction_targets(monkeypatch, tmp_path):
+    # #900: the per-message Policy check sends the hash back and matches the targets.
+    monkeypatch.setattr(hook_recovery, "recovery_root", lambda: tmp_path / "hook-health")
+    row = {"id": "policy", "revision": 2, "approved": "2026-12-18 김두루", "targets": ["keyword:a"]}
+    project_cli._save_snapshot("team", "project", {"items": [row], "sha256": "c" * 64})
+    snapshot = project_cli._load_snapshot("team", "project")
+    assert snapshot["sha256"] == "c" * 64 and snapshot["items"] == [row]
+
+    project_cli._save_snapshot("team", "project", {"items": [row]})  # an older server
+    assert project_cli._load_snapshot("team", "project")["sha256"] is None

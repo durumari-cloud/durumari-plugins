@@ -91,11 +91,13 @@ def register_chat_inbox_tools(
         project_ref: Ref | None = None,
         target_project_id: Ref | None = None,
     ) -> CallToolResult:
-        """Organise or discard one chat inbox item, ONLY when the person asked you to.
+        """Organise one chat inbox item into Context, or discard it.
 
-        Set person_requested=true only for an explicit request in this conversation.
+        person_requested=true states that the person asked for this change in this
+        conversation; the server refuses a write without it.
         action=organize: save into Context with title, body, summary, tags.
         action=discard: discard the inbox item.
+        Nothing is posted back to the chat service.
         """
         if action == "organize":
             value = {
