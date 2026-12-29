@@ -31,10 +31,11 @@ MAX_SESSION_BYTES = 64 * 1024 * 1024
 MAX_LINE_BYTES = 4 * 1024 * 1024
 DECISION_LINE = re.compile(
     r"^\s*(?:[-*]\s+)?(?:\*\*)?(?:결정|Decision|Decided)(?:\*\*)?\s*(?:[:：]|—|-)\s*(?:\*\*)?"
-    r"(?P<text>\S.{4,300}?)\s*$",
+    r"(?P<text>\S.{4,300}?)(?<!\s)\s*$",
     re.IGNORECASE,
 )
-AMBIENT = re.compile(r"<([a-z-]+)[^>]*>.*?</\1>", re.DOTALL)
+AMBIENT = re.compile(r"<([a-z-]++)")
+AMBIENT_END = re.compile(r"</([a-z-]++)>")
 
 
 @dataclass
@@ -108,9 +109,29 @@ def _text(value: Any) -> str:
     return ""
 
 
+def _without_ambient(text: str) -> str:
+    """The text without `<tag ...>...</tag>` blocks. A tag that is never closed stays, and
+    costs a lookup instead of a reading of the rest of the text (#992)."""
+    last = {found[1]: found.start() for found in AMBIENT_END.finditer(text)}
+    kept: list[str] = []
+    done = position = 0
+    bracket = -1
+    while found := AMBIENT.search(text, position):
+        if bracket < found.end():
+            bracket = text.find(">", found.end())
+            if bracket < 0:
+                break
+        if last.get(found[1], -1) < bracket:
+            position = found.end()
+            continue
+        kept.append(text[done : found.start()])
+        done = position = text.index(f"</{found[1]}>", bracket) + len(found[1]) + 3
+    return "".join([*kept, text[done:]])
+
+
 def _prompt(text: str) -> str | None:
     """A person's first request, without host-injected context blocks."""
-    text = AMBIENT.sub("", text).strip()
+    text = _without_ambient(text).strip()
     if not text or text.startswith(("<", "[", "{", "/")) or "Caveat:" in text[:40]:
         return None
     return text.splitlines()[0][:200]
@@ -163,7 +184,7 @@ def _answers(digest: Digest, questions: Any, answers: Any, when: str | None) -> 
             lines.append("## 고르지 않은 선택지\n" + "\n".join(f"- {label}" for label in others))
         header = question.get("header") if isinstance(question.get("header"), str) else None
         subject = (header or asked).strip()
-        clean = re.sub(r"\s*\(Recommended\)\s*$", "", answer).strip()
+        clean = answer.strip().removesuffix("(Recommended)").strip()
         digest.decisions.append(
             Decision(
                 title=f"{subject}: {clean}"[:200],

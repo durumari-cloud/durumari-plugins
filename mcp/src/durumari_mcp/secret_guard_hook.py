@@ -36,9 +36,12 @@ RULES = ("env-dump", "secret-variable", "issued-output", "sensitive-file", "guar
 SHELL_TOOLS = frozenset({"Bash", "shell", "local_shell", "exec_command", "unified_exec"})
 EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 READ_TOOLS = frozenset({"Read", "Grep", "NotebookRead"})
+# The patterns below read each character once: a long command would otherwise run into the
+# hook's time limit and pass unchecked (#992).
 # Codex apply_patch file headers that touch the guard's own setting.
 PATCHED_CONFIG = re.compile(
-    r"\*\*\* (?:Add|Update|Delete) File: [^\n]*\.durumari[/\\\\]secret-guard\.json"
+    r"\*\*\* (?:Add|Update|Delete) File: (?:(?!\*\*\* (?:Add|Update|Delete) File: )[^\n])*?"
+    r"\.durumari[/\\\\]secret-guard\.json"
 )
 
 # ---------------------------------------------------------------------------- lexer
@@ -49,7 +52,8 @@ SEPARATORS = frozenset({"&&", "||", ";;", "&", ";", "(", ")", "\n"})
 PIPES = frozenset({"|", "|&"})
 REDIRECT = re.compile(r"(\d*)(>>|>&|<>|>\||<&|&>|>|<)")
 FD_REDIRECT = re.compile(r"\d+(?:>>|>&|<>|>\||<&|>|<)")
-VARIABLE = re.compile(r"\$(?:\{[#!]?([A-Za-z_][A-Za-z0-9_]*)[^}]*\}|([A-Za-z_][A-Za-z0-9_]*))")
+# $NAME or ${NAME...}; the closing brace is not looked for.
+VARIABLE = re.compile(r"\$(?:\{[#!]?)?([A-Za-z_][A-Za-z0-9_]*+)")
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*", re.DOTALL)
 
 
@@ -64,7 +68,7 @@ Token = Word | str
 
 
 def variables_in(text: str) -> list[str]:
-    return [match.group(1) or match.group(2) for match in VARIABLE.finditer(text)]
+    return VARIABLE.findall(text)
 
 
 class _Lexer:
@@ -220,7 +224,7 @@ class _Lexer:
         if self.source[self.index] != "$":
             return []
         match = VARIABLE.match(self.source, self.index)
-        return [match.group(1) or match.group(2)] if match else []
+        return [match.group(1)] if match else []
 
 
 def lex(source: str) -> tuple[list[Token], list[str]]:
@@ -248,7 +252,7 @@ PRINTERS = FILE_READERS | {"tee", "tr", "xargs", "envsubst", "echo", "printf", "
                            "python", "python3", "ruby", "node"}
 GREPS = frozenset({"grep", "egrep", "fgrep", "rg", "ag", "ack"})
 GREP_QUIET = re.compile(
-    r"^-[A-Za-z]*[qclL][A-Za-z]*$|^--(?:quiet|silent|count|files-with(?:out)?-matches)$"
+    r"^-(?=[A-Za-z]*[qclL])[A-Za-z]+$|^--(?:quiet|silent|count|files-with(?:out)?-matches)$"
 )
 SAFE_ENV_PARTS = frozenset({
     "example", "examples", "sample", "template", "tmpl", "tpl", "dist", "defaults",
@@ -423,7 +427,7 @@ def _issued(program: str, args: list[str]) -> bool:
             starts("auth", "status") and bool(flags & {"-t", "--show-token"}))
     if program == "security":
         if starts("find-generic-password") or starts("find-internet-password"):
-            return any(re.fullmatch(r"-[A-Za-z]*[wg][A-Za-z]*", flag) for flag in flags)
+            return any(re.fullmatch(r"-(?=[A-Za-z]*[wg])[A-Za-z]+", flag) for flag in flags)
         return starts("dump-keychain") and "-d" in flags
     if program == "aws":
         return (starts("sts", "get-session-token") or starts("sts", "assume-role")
@@ -472,7 +476,7 @@ def _shell_script(program: str, args: list[str]) -> str | None:
     if program == "eval":
         return " ".join(args)
     for index, arg in enumerate(args):
-        if arg == "-c" or re.fullmatch(r"-[a-z]*c[a-z]*", arg):
+        if arg == "-c" or re.fullmatch(r"-(?=[a-z]*c)[a-z]+", arg):
             return args[index + 1] if index + 1 < len(args) else None
         if not arg.startswith("-"):
             return None

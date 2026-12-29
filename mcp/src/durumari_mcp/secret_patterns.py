@@ -27,17 +27,26 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+# `\b` for credentials: the edge of a run of ASCII letters, digits and underscores. A plain `\b`
+# counts a Korean letter as part of the word, so it saw no edge between a value and a particle
+# ("<value>이고", "값은<value>", durumari#1020). The server's other credential patterns use it too.
+EDGE = r"(?a:\b)"
+# After a value that may end in "-", where there is no edge. `\b` stays: what it refused still is.
+VALUE_END = r"(?:(?![A-Za-z0-9_])|\b)"
 # A Korean credential label followed by a key-shaped value. Unlike the English labels it
 # also takes a particle ("키는 ...") and only counts when the value looks like a key (8+
 # ASCII with a letter and a digit), so prose such as "비밀번호는 8자 이상" or "토큰: 15분"
 # still saves.
-KOREAN_CREDENTIAL_VALUE = (
+KOREAN_LABEL = (
     r"(?:비밀 ?번호|패스 ?워드|암호|비밀 ?값|비밀 ?키|시크릿|API ?키|인증 ?키|"
     r"(?:(?:액세스|접근|리프레시|갱신) ?)?토큰)(?: ?값)?"
     r"[ \t]{0,3}(?:(?:은|는|이|가|을|를)[ \t]{0,3}[:=]?|[:=])[ \t]{0,3}[\"'`]?"
+)
+KOREAN_LABELLED_VALUE = (
     r"(?=[A-Za-z0-9_+/=.~!@#$%^&*-]*[A-Za-z])(?=[A-Za-z0-9_+/=.~!@#$%^&*-]*[0-9])"
     r"[A-Za-z0-9_+/=.~!@#$%^&*-]{8,}"
 )
+KOREAN_CREDENTIAL_VALUE = KOREAN_LABEL + KOREAN_LABELLED_VALUE
 # The English labels that count when `:` or `=` and any value follow, and as a JSON key
 # with a value. The union of what the server and the local capture each carried.
 _LABELS = (
@@ -56,22 +65,26 @@ _PLACEHOLDER = (
 )
 SENSITIVE = re.compile(
     r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY(?: BLOCK)?-----|"
-    r"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|"
+    + EDGE
+    + r"(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|"
     r"github_pat_[A-Za-z0-9_]{16,}|mp[acgr]_[A-Za-z0-9_-]{16,}|"
     # Cloud and collaboration providers with fixed, high-confidence prefixes.
     r"(?:AKIA|ASIA)[0-9A-Z]{16}|xox[abposr]-[A-Za-z0-9-]{10,}|"
     r"[sr]k_(?:live|test)_[0-9A-Za-z]{16,}|glpat-[A-Za-z0-9_-]{20}|hf_[A-Za-z0-9]{30,}|"
     r"npm_[A-Za-z0-9]{36}|pypi-AgE[A-Za-z0-9_-]{50,}|ya29\.[0-9A-Za-z_-]{30,}|"
-    r"\d{8,10}:AA[0-9A-Za-z_-]{33}|"
-    r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b|"
-    # A key may end in "-", where \b cannot match: use a lookahead instead.
+    r"\d{8,10}:AA[0-9A-Za-z_-]{33})" + VALUE_END + "|"
+    # A JWT, read from the start of its run at the first "eyJ" in it: starting at every "eyJ"
+    # read a long run of them once each (durumari#992).
+    r"(?<![A-Za-z0-9_-])(?>[A-Za-z0-9_-]*?" + EDGE + r"eyJ)[A-Za-z0-9_-]{8,}+"
+    r"\.eyJ[A-Za-z0-9_-]{8,}+\.[A-Za-z0-9_-]{8,}" + VALUE_END + "|"
     r"AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])|"
     # Connection strings that embed a password.
-    r"\b[a-z][a-z0-9+.-]{1,20}://[^\s/:@]{0,64}:[^\s/@?#:]{3,}@[^\s/]+|"
+     + EDGE + r"[a-z][a-z0-9+.-]{1,20}://[^\s/:@]{0,64}:[^\s/@?#:]{3,}@[^\s/]+|"
     # Webhook URLs carry their secret in the path.
     r"hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]{20,}|"
     r"discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]{20,}|"
-    r"\b(?:"
+    + EDGE
+    + r"(?:"
     + _LABELS
     + r")[\"']?\s*[=:]\s*[\"']?"
     + _PLACEHOLDER
@@ -95,7 +108,7 @@ ASSIGNED_NAME = re.compile(
     r"(?:(?<![A-Za-z0-9_])[A-Z0-9_]{0,40}?"
     r"(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY)"
     r"(?:_(?:KEY|ACCESS_KEY|KEY_BASE))?|"
-    r"(?i:\b(?:secret[_-]?key|private[_-]?key|auth[_-]?token|api[_-]?token|"
+    r"(?i:" + EDGE + r"(?:secret[_-]?key|private[_-]?key|auth[_-]?token|api[_-]?token|"
     r"db[_-]?password|passphrase)))(?![A-Za-z0-9_])"
     r"[\"']?[ \t]{0,3}[=:][ \t]{0,3}[\"'`]?"
     + _PLACEHOLDER

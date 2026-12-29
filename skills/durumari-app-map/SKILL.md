@@ -1,6 +1,6 @@
 ---
 name: durumari-app-map
-description: Map a repository's code structure and keep it as one shared Durumari `architecture` Context whose sections cite files and endpoints as evidence and link to the decisions and specs they implement. Use when the user says "앱 지도 만들어줘", "코드 지도", "코드 구조 정리해서 남겨 줘", "아키텍처 문서 만들어줘", "앱 지도 갱신해 줘", "map this codebase", or wants the output of a code-map tool (Floorplan, Understand Anything, Graphify) kept as a team document. Running it again revises only the sections whose code changed. Not for finding or saving ordinary decisions and results (durumari-context).
+description: Map a repository's code structure into one shared Durumari `architecture` Context that cites files and links to decisions. Use for "앱 지도 만들어줘", "코드 구조 정리해서 남겨 줘", "아키텍처 문서", "앱 지도 갱신해 줘", "map this codebase", or to keep a code-map tool's output. Not for ordinary decisions and results (durumari-context).
 ---
 
 # App map

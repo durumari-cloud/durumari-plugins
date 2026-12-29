@@ -10,6 +10,7 @@ from plugin_layout import AGENT as PLUGIN
 from plugin_layout import PACKAGE
 from test_cloud_protocol import SyntheticOperations
 
+from durumari_mcp import version_info
 from durumari_mcp.cloud_protocol import create_context_server
 from durumari_mcp.context_client import ContextClient
 from durumari_mcp.context_outbox import PendingStatus
@@ -108,6 +109,23 @@ def test_status_reports_the_update_state_from_the_server_announcement():
     assert result["server_release"] == {"release_id": "rel-1", "context_api": 2}
     assert result["update"]["state"] == "update_required"
     assert result["update"]["action"] == "durumari-mcp update"
+
+
+def test_status_asks_to_restart_an_app_that_was_open_during_an_update(monkeypatch):
+    running = runtime_version()
+    # The update replaces the package on disk; this process keeps the code it started with.
+    monkeypatch.setattr(version_info, "version", lambda name: "99.0.1")
+    result = status_client(
+        {
+            "release_id": "rel-1",
+            "context_api": 2,
+            "client": {"latest_version": "99.0.1", "minimum_version": "99.0.0"},
+        }
+    ).status()
+    assert result["runtime_version"] == running
+    assert result["update"]["state"] == "restart_required"
+    assert result["update"]["running_version"] == running
+    assert result["update"]["installed_version"] == "99.0.1"
 
 
 def test_status_update_state_is_unknown_when_the_server_is_unreachable():

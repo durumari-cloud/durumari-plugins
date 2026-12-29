@@ -1,6 +1,6 @@
 ---
 name: durumari-connect
-description: Connect this Agent to a Durumari account for use across work folders, safely transition an existing folder connection, or manage an explicitly requested folder binding. Use when the user says "두루마리 연결해 줘", "계정 연결", "계정 연결로 전환", "이 폴더 연결", "다른 컴퓨터에서도 쓰고 싶어", "권한 추가", "연결 해제", or status reports a missing or revoked connection. Explain the scope and let the human approve in the browser; never approve for them.
+description: Connect this Agent to a Durumari account, move a folder connection to it, or manage a folder binding. Use for "두루마리 연결해 줘", "계정 연결", "이 폴더 연결", "다른 컴퓨터에서도 쓰고 싶어", "권한 추가", "연결 해제", or a missing or revoked connection. The human approves in the browser; never approve for them.
 ---
 
 # Connect an Agent to Durumari

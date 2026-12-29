@@ -79,7 +79,7 @@ def _unseen(rows: list[dict[str, Any]], seen: dict[str, int]) -> list[dict[str, 
 
 
 def _text(value: Any, limit: int) -> str:
-    return " ".join(str(value or "")[:limit].split())
+    return " ".join(str(value or "")[:limit].split()).replace("<", "‹")
 
 
 def render(rows: list[dict[str, Any]], *, cached_at: str | None = None) -> str:

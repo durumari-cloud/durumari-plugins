@@ -269,9 +269,20 @@ async def test_revise_tool_passes_appends_and_shrink_confirmation_through():
                 "changes": {"x": 1},
             },
         )
-        details = json.loads(unknown.content[0].text)["error"]["details"]
-        assert details["next_action"] == "use_allowed_change_fields"
-        assert "properties" in details["allowed_fields"] and "x" not in details["allowed_fields"]
+        # The schema names every change field; an unknown one is refused before any write.
+        assert unknown.is_error and "extra_forbidden" in unknown.content[0].text
+        misshapen = await client.call_tool(
+            "durumari_context_write",
+            {
+                "action": "revise",
+                "context_id": "context",
+                "base_revision": 1,
+                "request_key": "m",
+                "changes": {"sections": [{"id": "s", "text": "t"}]},
+            },
+        )
+        assert misshapen.is_error
+        assert "changes.sections.0.before_sha256" in misshapen.content[0].text
         assert len(operations.writes) == count
 
 

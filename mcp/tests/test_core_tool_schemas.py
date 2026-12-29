@@ -1,5 +1,10 @@
 """Curated core tools carry complete parameter descriptions and expected hints."""
 
+import json
+
+import pytest
+from mcp import Client
+
 from durumari_mcp.cloud_protocol import create_context_server
 
 CORE_TOOLS = {
@@ -55,3 +60,18 @@ def test_core_tools_have_param_descriptions_and_expected_hints():
                 assert isinstance(desc, str) and desc.strip(), (
                     f"{name}.{param_name} missing description"
                 )
+
+
+@pytest.mark.anyio
+async def test_a_pattern_is_checked_by_the_server_and_not_paid_for_in_every_conversation():
+    async with Client(create_context_server(_CoreOperations())) as client:
+        listed = [tool.input_schema for tool in (await client.list_tools()).tools]
+        assert '"pattern"' not in json.dumps(listed)
+        for tool, name in (
+            ("durumari_context_read", "context_id"),
+            ("durumari_context_read", "target_project_id"),
+            ("durumari_space", "known_policy_sha256"),
+        ):
+            refused = await client.call_tool(tool, {name: "not/an id"})
+            assert refused.is_error, (tool, name)
+            assert name in refused.content[0].text

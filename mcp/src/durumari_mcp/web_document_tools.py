@@ -14,13 +14,59 @@ from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
 from mcp.types import CallToolResult
-from pydantic import Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 Ref = Annotated[str, Field(min_length=1, max_length=128)]
 ContextId = Annotated[str, Field(pattern=r"^[A-Za-z0-9-]{1,64}$")]
 TypeId = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")]
 Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,128}$")]
 Limit = Annotated[int, Field(ge=1, le=1000, strict=True)]
+
+
+class DocumentBody(BaseModel):
+    """durumari_document_type's body, with the row fields typed so a host sees their shape.
+
+    Other actions keep their own keys (name, kind, options, ...). Live 2026-12-21: add_row
+    with body.properties and patch_properties with a top-level type_id were refused.
+    """
+
+    model_config = ConfigDict(extra="allow", hide_input_in_errors=True)
+    title: str | None = Field(
+        default=None, min_length=1, max_length=200, description="add_row: the row's title."
+    )
+    values: dict[str, Any] | None = Field(
+        default=None,
+        max_length=100,
+        validation_alias=AliasChoices("values", "properties"),
+        description=(
+            "add_row / patch_properties: column id -> value (ids from action=list or rows). "
+            "text/url/email/phone: string; number; checkbox: true/false; "
+            "date: YYYY-MM-DD or YYYY-MM-DD/YYYY-MM-DD; select/status: one choice id or name; "
+            "multi_select: list of choice ids or names; person: list of member user_ids "
+            "(durumari_space action=members); relation: list of context_ids; null clears the "
+            "value. Name an owner or assignee only when the user or a document does."
+        ),
+    )
+    type_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=80,
+        description="patch_properties: set or change the row's document type.",
+    )
+
+
+def row_body(action: str, body: DocumentBody | None, type_id: str | None) -> dict[str, Any] | None:
+    """The body as the server takes it, with the usual mistakes for rows accepted."""
+    if body is None:
+        fields: dict[str, Any] = {}
+    else:
+        fields = body.model_dump(mode="json", exclude_unset=True)
+    if action == "patch_properties":
+        # A properties change needs no revision, and the type goes in the body.
+        fields.pop("base_revision", None)
+        if type_id is not None:
+            fields.setdefault("type_id", type_id)
+    return fields if body is not None or fields else None
 
 
 def pick(**values: Any) -> dict[str, Any]:
@@ -33,6 +79,7 @@ def register_web_document_tools(
     safe: Callable[[Callable[[], dict[str, Any]]], CallToolResult],
     upload_safe: Callable[[Callable[[], dict[str, Any]]], CallToolResult] | None = None,
     has_web_documents: bool = True,
+    has_document_rows: bool = False,
 ) -> None:
     def run(
         tool: str,
@@ -44,6 +91,18 @@ def register_web_document_tools(
         return safe(
             lambda: targeted(project_ref, target_project_id).web_documents(tool, action, values)
         )
+
+    def run_file(
+        tool: str,
+        action: str,
+        values: dict[str, Any],
+        project_ref: str | None,
+        target_project_id: str | None,
+    ) -> CallToolResult:
+        if has_web_documents:
+            return run(tool, action, values, project_ref, target_project_id)
+        # A local connection has no web_documents; its Agent route takes these actions (#1046).
+        return safe(lambda: targeted(project_ref, target_project_id).stored_files(action, values))
 
     def durumari_context_view(
         action: Literal[
@@ -171,7 +230,10 @@ def register_web_document_tools(
     ) -> CallToolResult:
         """Read files, uploads, attachments, or recover upload_status. Read-only.
 
-        files/uploads/upload/attachments/attachment: read the space's Files tab.
+        files (query, kind, sort=recent, after, limit): files in documents; recent puts the
+        documents changed last first. uploads (query, sort, offset or after, limit): files not
+        in a document yet. upload (upload_id). attachments (context_id, revision).
+        attachment (context_id, attachment_id, revision).
         upload_status (request_key): recover upload status by original request_key.
         """
         if action == "upload_status":
@@ -193,10 +255,10 @@ def register_web_document_tools(
             revision=revision,
             attachment_id=attachment_id,
         )
-        return run("durumari_file_list", action, values, project_ref, target_project_id)
+        return run_file("durumari_file_list", action, values, project_ref, target_project_id)
 
     def durumari_file_write(
-        action: Literal["upload", "remove_upload", "attach_upload"] = "upload",
+        action: Literal["upload", "upload_ticket", "remove_upload", "attach_upload"] = "upload",
         request_key: Key | None = None,
         filename: Annotated[str | None, Field(max_length=200)] = None,
         data_base64: Annotated[str | None, Field(max_length=2796204)] = None,
@@ -205,6 +267,7 @@ def register_web_document_tools(
         context_id: ContextId | None = None,
         base_revision: Annotated[int | None, Field(ge=1, strict=True)] = None,
         optimize: bool = True,
+        size: Annotated[int | None, Field(ge=1, strict=True)] = None,
         project_ref: Ref | None = None,
         target_project_id: Ref | None = None,
     ) -> CallToolResult:
@@ -212,6 +275,10 @@ def register_web_document_tools(
 
         action=upload (request_key, filename+data_base64 or local file_path, optional
         context_id/base_revision): upload <=2MiB source (<=1MiB stored).
+        action=upload_ticket (request_key, filename, size, optional context_id/base_revision):
+        no base64; returns a one-time address and the command that sends the file; pictures
+        up to 32MiB are made smaller; PDF and docx/xlsx/pptx/hwp/hwpx are kept up to 10MiB.
+        Check with durumari_file_read upload_status.
         action=remove_upload (upload_id) / attach_upload (upload_id, context_id,
         base_revision, request_key).
         """
@@ -228,13 +295,25 @@ def register_web_document_tools(
                 )
             )
             return fn_safe(lambda: targeted(project_ref, target_project_id).files("upload", body))
+        if action == "upload_ticket":
+            ticket = pick(
+                request_key=request_key,
+                filename=filename,
+                size=size,
+                context_id=context_id,
+                base_revision=base_revision,
+                optimize=optimize,
+            )
+            return safe(
+                lambda: targeted(project_ref, target_project_id).import_uploads("file", ticket)
+            )
         values = pick(
             upload_id=upload_id,
             context_id=context_id,
             base_revision=base_revision,
             request_key=request_key,
         )
-        return run("durumari_file_manage", action, values, project_ref, target_project_id)
+        return run_file("durumari_file_manage", action, values, project_ref, target_project_id)
 
     def durumari_graph(
         action: Literal[
@@ -320,7 +399,10 @@ def register_web_document_tools(
         size: Annotated[int, Field(ge=1, le=100, strict=True)] | None = None,
         include_archived: bool | None = None,
         include_progress: bool | None = None,
-        body: dict[str, Any] | None = None,
+        body: Annotated[
+            DocumentBody | None,
+            Field(description="Write actions' fields; add_row: {title, values}."),
+        ] = None,
         confirm: bool | None = None,
         request_key: Key | None = None,
         project_ref: Ref | None = None,
@@ -332,6 +414,8 @@ def register_web_document_tools(
         rows / properties / resolve_key / key_prefix / import_jobs / import_job: read-only.
         create / update / delete / set_space / *_column / add_row / patch_properties /
         set_key_prefix / sprint_close / import_*: manage document types and rows.
+        add_row: type_id, request_key, body={title, values}.
+        patch_properties: context_id, body={values, type_id?}.
         """
         if action == "list":
             return safe(lambda: targeted(project_ref, target_project_id).document_types())
@@ -360,11 +444,11 @@ def register_web_document_tools(
                 "durumari_document_type_read", action, values, project_ref, target_project_id
             )
         values = pick(
-            type_id=type_id,
+            type_id=None if action == "patch_properties" else type_id,
             column_id=column_id,
             context_id=context_id,
             job_id=job_id,
-            body=body,
+            body=row_body(action, body, type_id),
             confirm=confirm,
             request_key=request_key,
         )
@@ -383,6 +467,8 @@ def register_web_document_tools(
         title="Upload or manage files",
         required_scopes=["files:read", "files:write"],
     )
+    if not has_web_documents and has_document_rows:
+        register_document_rows(targeted, register, safe)
     if has_web_documents:
         register(
             durumari_context_view,
@@ -410,3 +496,48 @@ def register_web_document_tools(
             title="List, read, or manage document types",
             required_scopes=["context:read", "context:write"],
         )
+
+
+def register_document_rows(
+    targeted: Any,
+    register: Any,
+    safe: Callable[[Callable[[], dict[str, Any]]], CallToolResult],
+) -> None:
+    """The read half of durumari_document_type for a project-bound connection."""
+
+    def durumari_document_type(
+        action: Literal["list", "rows"] = "list",
+        type_id: TypeId | None = None,
+        q: Annotated[str, Field(max_length=200)] | None = None,
+        sort: Annotated[str, Field(max_length=64)] | None = None,
+        direction: Literal["asc", "desc"] | None = None,
+        filter: Annotated[list[str], Field(max_length=10)] | None = None,
+        page: Annotated[int, Field(ge=1, le=10_000, strict=True)] | None = None,
+        size: Annotated[int, Field(ge=1, le=100, strict=True)] | None = None,
+        include_archived: bool | None = None,
+    ) -> CallToolResult:
+        """List this space's tables (document types) or read one table's rows.
+
+        Structured data such as contacts, rosters and vendors lives in table rows, not
+        in Context text. action=list: tables and their columns. action=rows with type_id:
+        the rows and their column values; q matches row titles and values.
+        """
+        if action == "list":
+            return safe(lambda: targeted(None).document_types())
+        values = pick(
+            q=q,
+            sort=sort,
+            direction=direction,
+            filter=filter,
+            page=page,
+            size=size,
+            include_archived=include_archived,
+        )
+        return safe(lambda: targeted(None).document_rows(type_id or "", values))
+
+    register(
+        durumari_document_type,
+        read=True,
+        title="List tables or read their rows",
+        required_scopes=["context:read"],
+    )

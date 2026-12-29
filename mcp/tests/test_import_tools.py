@@ -44,11 +44,45 @@ def test_tool_binds_import_manage_to_the_conversation_project():
     })]
 
 
+def test_upload_actions_go_to_the_named_space_with_only_their_own_fields():
+    calls = []
+
+    class Target:
+        def __init__(self, *where):
+            self.where = where
+
+        def import_uploads(self, action, body):
+            calls.append((self.where, action, body))
+            return {"upload_id": REF, "status": "uploading"}
+
+    tools = {}
+    register_import_tools(
+        lambda *_: pytest.fail("a browser task was opened"),
+        lambda fn, **_: tools.setdefault(fn.__name__, fn),
+        targeted=Target,
+    )
+    fn = tools["durumari_context_import"]
+    fn(None, "k", "upload_start", filename="a.zip", size=3, target_project_id=REF)
+    fn(REF, None, "upload_plan", upload_id=REF, plan={"groups": []})
+    assert calls == [
+        ((None, REF), "start", {"request_key": "k", "filename": "a.zip", "size": 3}),
+        ((REF, None), "plan", {"upload_id": REF, "plan": {"groups": []}}),
+    ]
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    with pytest.raises(ToolError):
+        fn(REF, "k", "browser", upload_id=REF)
+    with pytest.raises(ToolError):
+        fn(None, "k")
+
+
 def test_browser_action_takes_no_source_body_and_notion_takes_only_pages():
     _, tools = registered()
     fn, _ = tools["durumari_context_import"]
     assert set(fn.__annotations__) - {"return"} == {
         "project_ref", "request_key", "action", "approved_by_person", "pages", "databases",
+        "filename", "size", "upload_id", "source_id", "after", "offset", "plan",
+        "target_project_id",
     }
     from mcp.server.mcpserver.exceptions import ToolError
 

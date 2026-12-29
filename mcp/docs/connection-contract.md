@@ -29,7 +29,7 @@
 | `install` | `uv tool install <번들 wheel>` | runtime만 설치한다. 자격 증명은 바꾸지 않는다. |
 
 ### 2.2 runtime 명령 (`durumari-mcp`)
-`context-connect`, `context-status`, `context-remove`, `context-serve`(MCP 서버), `context <list|search|read|save|revise|delete|restore|history|operation>`(CLI), `update`/`release-install`, `project-skills`, `project-device`, `secret <put|list|info|status|run|env|cache>`(값은 파이프·자식 환경으로만, 출력 없음:·248), `device <add|status|forget>`(이 컴퓨터의 CLI 기기: 폴더 연결 없이 비밀값을 쓰는 승인된 기기, `docs/secret-run.md` 5절, #159), `prompt-context`(질문별 관련 Context 주입 훅:).
+`context-connect`, `context-status`, `context-remove`, `context-serve`(MCP 서버), `context <list|search|read|save|revise|delete|restore|history|operation>`(CLI), `update`/`release-install`, `project-skills`, `project-device`, `secret <put|list|info|status|run|env|cache>`(값은 파이프·자식 환경으로만, 출력 없음:·248), `device <add|status|forget>`(이 컴퓨터의 CLI 기기: 폴더 연결 없이 비밀값을 쓰는 승인된 기기, `docs/secret-run.md` 5절, #159), `prompt-context`(질문별 관련 Context 주입 훅의 깊이와, 새 대화에 넣는 이어서 할 작업 기록: `docs/prompt-context.md`).
 
 ### 2.3 MCP 도구 (`context-serve`, 기본 core 21개)
 Wave 2D(#853) 이후 기본 연결(core): `durumari_space`, `durumari_my_work`, `durumari_policy_index`, `durumari_account_search`, `durumari_context_read`(read·list·search·account_search·related·operation·history), `durumari_context_write`(save·revise·delete·restore), `durumari_context_manage`, `durumari_glossary`, `durumari_graph`, `durumari_document_type`, `durumari_work_log_read`, `durumari_work_log_write`, `durumari_request_read`, `durumari_request_write`, `durumari_proposal_read`, `durumari_proposal_write`, `durumari_skill_read`, `durumari_secret_list`, `durumari_secret_status`, `durumari_file_read`, `durumari_file_write`. 나머지(admin·skills·worklog_ext·transcripts·chat·secrets·boards·ui)는 `?toolsets=`로 더한다 (`durumari.cloud_context.mcp_transport.TOOLSET_GROUPS`).
@@ -38,11 +38,17 @@ Wave 2D(#853) 이후 기본 연결(core): `durumari_space`, `durumari_my_work`, 
 
 도구 노출은 요청 URL이 아니라 토큰의 연결 종류로 정한다. Agent 기기 연결은 위 도구 전부를 본다. 공간 고정 Chat과 계정 연결(Chat OAuth·native `account-connect` 모두)은 SECURE `secrets:list`를 승인한 뒤에만 `durumari_secret_list`·`durumari_secret_status`를 보며, 요청마다 `project_ref` 또는 `target_project_id`로 지정한 공간의 이름·상태만 받는다(REST `GET /api/v2/agent/context/secrets`). 값 사용·등록은 승인된 기기(CLI·앱·브라우저 확장)만 한다(Context a6617959). CLI의 승인된 기기는 폴더 연결이거나, 사람이 본인 확인으로 한 번 승인한 CLI 기기다. CLI 기기의 로그인(`mpd_`)은 `/api/v2/agent/cli-devices/**`만 받으며 Context·MCP 경로는 인식하지 않는다(Context 2de33c88). `durumari_context_read` action=`related`는 이웃 문서의 관계·제목·ID만 준다(`docs/context-neighbors.md`). **[현행]** (·245·247)
 
+폴더 연결은 한 폴더의 모든 Agent가 같이 쓰고 `mcp`로 승인된다. 그래서 요청마다 `X-Durumari-Agent`에 지금 도는 Agent의 이름(`running_agent.py`)을 넣는다. 서버는 아는 이름만 버전(`context_revisions.agent`)과 접근 이력(`context_accesses.tool`의 `mcp:<이름>`)에 남기고, `mcp`로 승인된 연결일 때만 보여 준다. 이름으로 승인된 연결은 승인된 이름을 그대로 보여 주고, 권한에는 어느 쪽도 쓰지 않는다. 자기를 밝히지 않는 Agent는 `Durumari MCP`로 남는다. (#1145)
+
+폴더 연결은 `ProjectGateway.context_request`의 허용 목록에 있는 경로만 서버로 보낸다. 목록에 없으면 보내기 전에 `invalid_project_operation`(cause `unsupported_on_this_connection`)으로 끝난다. 그래서 도구에 동작을 더할 때는 이 목록에도 경로를 더한다. `tests/test_folder_tool_routes.py`가 폴더 연결에 보이는 모든 동작을 실제 클라이언트로 부르고, 경로가 빠진 동작이 있으면 실패한다. **[현행]** (#1054)
+
 `durumari_policy_index`는 인자 없이 부르면 시작 색인을 준다. 전체 행이 예산에 들어가지 않으면 기존 크기 안에서 적용 조건을 줄여(끝에 `…`. `when_truncated`는 원문이 160자를 넘을 때만) 더 많은 Policy를 싣고, 그래도 남으면 `truncated`와 `next_after`를 준다. `after=next_after`로 이어 읽고, `after=0`부터 읽으면 적용 조건을 160자까지 준다. 인자를 모르는 옛 클라이언트와 hook도 시작 색인의 행은 그대로 읽는다.
 
 서버 안내문은 HTTP 서버가 덧붙이는 문구까지 2,048자 이내다(Claude Code의 전달 상한). 안전 규칙은 안내문에, 한 도구의 절차는 그 도구 설명에, 실패 뒤 절차는 `error.details.next_step`에 둔다.
 
 `durumari_document_type` action=`list`는 공간의 문서 유형(표준·사용자 정의)과 기본·추가 컬럼을 웹 문서 유형 화면과 같은 목록으로 주는 읽기 전용 도구다. 프로젝트 고정 연결은 자기 공간, 계정 연결은 `target_project_id` 또는 `project_ref`로 대상을 정하며 다른 읽기 도구와 같은 검사를 거친다. 계정 연결의 `durumari_account_search`는 웹 통합 검색과 같은 서비스로 연결이 읽을 수 있는 종류를 한 번에 찾는다. **[현행]**
+
+로컬 연결(폴더 고정·계정)의 `durumari_file_read`와 `durumari_file_write`는 파일 탭의 목록·내용·첨부 읽기와 `remove_upload`·`attach_upload`를 `POST /api/v2/agent/files/{action}`으로 보낸다. 서버는 HTTP MCP와 같은 처리 함수를 쓰고, 읽기는 `files:read`, 바꾸기는 `files:write`, `attach_upload`는 새 문서 revision을 만들므로 `context:write`도 확인한다. **[현행]** (#1046)
 
 계정 연결이 공간을 지정하지 않으면 서버가 `project_selection_required`(409)에 `accessible_spaces`·`next_action`(`retry_with_target_project_id`, `project_ref` 전용 도구는 `select_with_durumari_space`)을 담아 돌려주고, `durumari_space` action=`status`도 같은 목록을 준다. 읽을 수 있는 공간이 하나뿐이면 Context 읽기는 그 공간으로 처리한다(`target_source: only_readable_space`). 쓰기·접수 확인·회의록 같은 작업 도구는 항상 대상을 지정한다. `durumari_space` action=`catalog`는 `conversation_ref` 없이 읽기 전용으로 공간 목록을 주고, `durumari_my_work`는 공간을 가로질러 내 미완료 작업 기록과 내 처리가 필요한 검토 요청을 준다. **[현행]** (2026-11-18 ChatGPT 공간 선택 보고)
 

@@ -311,9 +311,12 @@ def test_gateway_accepts_only_the_declared_request_routes():
     source = open(project_gateway.__file__, encoding="utf-8").read()
     found = re.search(r'r"(/api/v2/agent/requests/)"\s*r"([^"]+)"', source)
     pattern = found.group(1) + found.group(2)
-    for action in ("participants", "list", "read", "create", "note", "revise", "respond", "decide"):
+    from durumari_mcp.request_tools import ACTIONS
+
+    # Every tool action goes through a space-bound connection too (#958: cancel was missing).
+    for action in ACTIONS:
         assert re.fullmatch(pattern, "/api/v2/agent/requests/" + action)
-    for action in ("resolve", "cancel", "reassign", "note/../respond"):
+    for action in ("resolve", "reassign", "note/../respond"):
         assert not re.fullmatch(pattern, "/api/v2/agent/requests/" + action)
 
 
@@ -550,5 +553,79 @@ async def test_cancel_without_instruction_or_reason_never_reaches_the_server(arg
     operations = Operations()
     async with Client(create_context_server(operations)) as client:
         result = await client.call_tool("durumari_request_write", {"action": "cancel", **arguments})
+    assert result.is_error
+    assert operations.calls == []
+
+
+def test_an_operation_this_connection_lacks_says_why_and_what_next():
+    import json
+
+    from durumari_mcp.cloud_protocol import safe
+    from durumari_mcp.errors import AdapterError
+
+    def refused():
+        raise AdapterError("invalid_project_operation")
+
+    error = json.loads(safe(refused).content[0].text)["error"]
+    assert error["code"] == "invalid_project_operation"
+    assert error["details"]["cause"] == "unsupported_on_this_connection"
+    assert error["details"]["next_action"] == "use_account_connection"
+    assert error["details"]["retryable"] is False
+    assert "target_project_id" in error["details"]["next_step"]
+
+
+OPTIONS = [
+    {"id": "A", "title": "이번 스프린트에 한다", "reason": "배포가 열려요."},
+    {"id": "B", "title": "다음 스프린트로 미룬다"},
+]
+
+
+@pytest.mark.anyio
+async def test_options_go_with_the_item_and_the_picked_one_with_decide():
+    operations = Operations()
+    item = {"question": "언제 할까요?", "options": OPTIONS, "recommended_option_id": "A"}
+    async with Client(create_context_server(operations)) as client:
+        made = await client.call_tool(
+            "durumari_request_write",
+            {"action": "create", **create(approval_line=LINE, items=[item])},
+        )
+        picked = await client.call_tool(
+            "durumari_request_write",
+            {"action": "decide", **formal(choice="approve", option_id="B")},
+        )
+        other = await client.call_tool(
+            "durumari_request_write",
+            {
+                "action": "decide",
+                **formal(choice="approve", option_id="other", other_text="웹만 먼저"),
+            },
+        )
+    assert not (made.is_error or picked.is_error or other.is_error)
+    assert operations.calls == [
+        ("create", create(kind="decision", approval_line=LINE, items=[item])),
+        ("decide", formal(choice="approve", option_id="B", text="")),
+        ("decide", formal(choice="approve", option_id="other", other_text="웹만 먼저", text="")),
+    ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"action": "create", **create(approval_line=LINE, items=[{
+            "question": "q", "options": OPTIONS[:1], "recommended_option_id": "A"}])},
+        {"action": "create", **create(approval_line=LINE, items=[{
+            "question": "q", "options": OPTIONS}])},
+        {"action": "decide", **formal(choice="hold", text="보류", option_id="A")},
+        {"action": "decide", **formal(choice="approve", option_id="other")},
+        {"action": "decide", **formal(choice="approve", option_id="A", other_text="x")},
+        {"action": "revise", "request_key": "r", "request_id": REQUEST, "item_id": ITEM,
+         "base_revision": 2, "text": "고쳤어요", "options": OPTIONS},
+    ],
+)
+async def test_malformed_options_never_reach_the_server(arguments):
+    operations = Operations()
+    async with Client(create_context_server(operations)) as client:
+        result = await client.call_tool("durumari_request_write", arguments)
     assert result.is_error
     assert operations.calls == []

@@ -54,3 +54,14 @@ def test_plugin_defaults_hold_no_team_rules_or_values():
         # Team rules (claim, precheck, issue prefixes) are team-registered, not defaults.
         assert not re.search(r"\b[A-Z][A-Z0-9]{5,}-[0-9]+\b|tools\.delivery|precheck", text), path
         assert not re.search(r"(ghp_|github_pat_|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16})", text)
+
+
+def test_text_that_every_conversation_pays_for_stays_short():
+    """The descriptions are in the first call of every conversation, and the two skills of a
+    continued task are read in most of them. Details go to references, read when needed."""
+    listed = [front_matter(skill / "SKILL.md") for skill in SKILLS]
+    shown = [front for front in listed if front.get("disable-model-invocation") != "true"]
+    assert sum(len(front["description"]) for front in shown) <= 2600
+    for name, limit in {"durumari-context": 10_000, "durumari-work-logs": 4_500}.items():
+        size = len((SKILLS_DIR / name / "SKILL.md").read_bytes())
+        assert size <= limit, f"{name}: {size} bytes"

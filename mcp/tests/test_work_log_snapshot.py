@@ -41,8 +41,10 @@ def gateway(monkeypatch, tmp_path):
     }
     requests = []
 
-    def request(path):
+    def request(path, body=None, *, method="GET"):
         requests.append(path)
+        if method == "POST":
+            return {"origin": "work_log_handoff", "work_log_id": None}
         return connection if path.endswith("/connection") else index
 
     return SimpleNamespace(
@@ -82,7 +84,7 @@ def manifest(root, *, project="project-one", profile="shared"):
 
 
 def test_live_handoff_uses_existing_two_requests_and_caches_only_three_summaries(gateway):
-    text = context(snapshot(gateway))
+    text = context(snapshot(gateway, compact=True))
     assert set(gateway.requests) == {
         "/api/v2/projects/project-one/contexts/work-logs/session", "/api/v2/agent/connection"
     }
@@ -139,11 +141,11 @@ def test_session_index_falls_back_for_older_servers(gateway):
     from durumari_mcp.project_gateway import ContextFailure
 
     previous = gateway.context_request
-    def request(path):
+    def request(path, *rest, **kwargs):
         if path.endswith("/work-logs/session"):
             gateway.requests.append(path)
             raise ContextFailure(404, {"code": "not_found"})
-        return previous(path)
+        return previous(path, *rest, **kwargs)
     gateway.context_request = request
     text = context(snapshot(gateway))
     assert "이어서 할 작업 0" in text
@@ -154,10 +156,10 @@ def test_session_index_failure_falls_back_without_claiming_native_logs_are_empty
     from durumari_mcp.project_gateway import ContextFailure
 
     previous = gateway.context_request
-    def request(path):
+    def request(path, *rest, **kwargs):
         if path.endswith("/work-logs/session"):
             raise ContextFailure(503, {"code": "workspace_moving"})
-        return previous(path)
+        return previous(path, *rest, **kwargs)
     gateway.context_request = request
     text = context(snapshot(gateway))
     assert "이어서 할 작업 0" not in text
@@ -206,8 +208,9 @@ def test_two_stalled_requests_share_one_deadline_and_fall_back_within_three_seco
 def test_expiring_credentials_use_the_cache_without_refresh_or_network(gateway, monkeypatch):
     snapshot(gateway)
     gateway.requests.clear()
+    gateway.renew = lambda: pytest.fail("only a new conversation renews")
     monkeypatch.setattr(project_cli.prompt_context, "token_usable", lambda gateway: False)
-    text = context(snapshot(gateway))
+    text = context(snapshot(gateway, compact=True))
     assert gateway.requests == []
     assert "Cached unfinished work logs" in text and "이어서 할 작업 0" in text
 
@@ -215,7 +218,7 @@ def test_expiring_credentials_use_the_cache_without_refresh_or_network(gateway, 
 @pytest.mark.parametrize("bad", [None, [], ["unexpected"], "unexpected", 1, True])
 def test_malformed_connection_keeps_the_work_log_index_without_inventing_a_name(gateway, bad):
     gateway.context_request = (
-        lambda path: bad if path.endswith("/connection") else gateway.index
+        lambda path, *rest, **kwargs: bad if path.endswith("/connection") else gateway.index
     )
     text = context(snapshot(gateway))
     assert "이어서 할 작업 0" in text

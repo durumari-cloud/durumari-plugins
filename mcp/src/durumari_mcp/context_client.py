@@ -14,8 +14,8 @@ from durumari_mcp.credentials import AdapterError
 from durumari_mcp.local_upgrade import local_config_status
 from durumari_mcp.project_gateway import ContextFailure, ProjectGateway, spent_busy
 from durumari_mcp.version_info import (
-    client_update,
     parse_version,
+    running_client_update,
     runtime_version,
     server_release,
 )
@@ -147,13 +147,25 @@ class ContextClient:
             key: value for key, value in query.items() if value is not None and value != ""
         }
         if parameters:
-            path += "?" + urlencode(parameters)
+            path += "?" + urlencode(parameters, doseq=True)
         return self.gateway.context_request(path)
 
     def document_types(self) -> dict[str, Any]:
         return self.gateway.context_request(
             "/api/v2/projects/" + self.gateway.profile.project_id + "/document-types"
         )
+
+    def document_rows(self, type_id: str, query: dict[str, Any]) -> dict[str, Any]:
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", type_id):
+            raise AdapterError("invalid_document_type")
+        path = (
+            "/api/v2/projects/" + self.gateway.profile.project_id
+            + "/document-types/" + type_id + "/rows"
+        )
+        flags = {k: str(v).lower() if isinstance(v, bool) else v for k, v in query.items()}
+        if flags:
+            path += "?" + urlencode(flags, doseq=True)
+        return self.gateway.context_request(path)
 
     def glossary(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
         from durumari_mcp.glossary_tools import deliver
@@ -164,8 +176,12 @@ class ContextClient:
             project_id=self.gateway.profile.project_id)
 
     def work_logs(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
+        from durumari_mcp import work_record
         from durumari_mcp.work_log_tools import deliver
 
+        named = work_record.agent(self.gateway.client) if action == "save" else None
+        if named:
+            body = {**body, "body": {"agent": named, **(body.get("body") or {})}}
         return deliver(
             lambda payload: self.gateway.context_request(
                 "/api/v2/agent/work-logs/" + action, payload, method="POST",
@@ -185,6 +201,10 @@ class ContextClient:
             "/api/v2/agent/chat-inbox/" + action, body, method="POST"
         )
 
+    def import_uploads(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
+        # A connection bound to one folder keeps base64 uploads; addresses need an account.
+        raise AdapterError("account_connection_required")
+
     def files(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
         from durumari_mcp.file_upload import deliver, prepare
 
@@ -197,12 +217,21 @@ class ContextClient:
             prepare(body, action, Path(self.gateway.profile.workspace)),
         )
 
+    def stored_files(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
+        """List, read, remove or attach files the space holds; `files` uploads one."""
+        return self.gateway.context_request(
+            "/api/v2/agent/files/" + action,
+            body,
+            method="POST",
+            idempotency_key=body.get("request_key"),
+        )
+
     def secrets(self, suffix: str = "", **query: Any) -> dict[str, Any]:
         # Value-free vault metadata; registration is the local `secret put` command only.
         path = "/api/v2/agent/secrets" + suffix
         parameters = {key: value for key, value in query.items() if value}
         if parameters:
-            path += "?" + urlencode(parameters)
+            path += "?" + urlencode(parameters, doseq=True)
         return self.gateway.context_request(path)
 
     def secret_target_links(self, target_ids: list[str]) -> dict[str, Any]:
@@ -375,7 +404,7 @@ class ContextClient:
             "runtime_version": runtime_version(),
             "server": self.gateway.profile.gateway_origin,
             "server_release": (server_release(release) if release else None) or "unavailable",
-            "update": client_update(release, runtime_version()),
+            "update": running_client_update(release),
             "local_config": local_config_status(Path(self.gateway.profile.workspace)),
         }
 

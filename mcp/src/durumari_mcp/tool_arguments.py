@@ -9,7 +9,9 @@ message describes the expected shape; others (custom validators, union tags) may
 the input and get a fixed reason.
 """
 
+import re
 from collections.abc import Collection
+from typing import Any
 
 from pydantic import ValidationError
 from pydantic_core import PydanticCustomError
@@ -48,13 +50,37 @@ SHAPE_MESSAGES = frozenset(
 )
 
 
+# A nested step named in the path: a list index or a declared-looking field name.
+STEP = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
+DEPTH = 5
+
+
+def _path(location: tuple[Any, ...], kind: str) -> str:
+    """The failing field inside an argument, e.g. changes.sections.0.before_sha256.
+
+    An undeclared key is the caller's own text and is left out (the last step of an
+    extra_forbidden location); the path stops at the first step that is not a plain name.
+    """
+    steps = list(location[1:-1] if kind == "extra_forbidden" else location[1:])
+    parts = [str(location[0])]
+    for step in steps[:DEPTH]:
+        if not (isinstance(step, int) or (isinstance(step, str) and STEP.fullmatch(step))):
+            break
+        parts.append(str(step))
+    return ".".join(parts)
+
+
 def argument_error(error: Exception, declared: Collection[str]) -> ValidationError:
     problems: list[tuple[str, str, str]] = []
     if isinstance(error, ValidationError):
         for item in error.errors(include_input=False, include_url=False)[:LIMIT]:
             location = item.get("loc") or ()
-            name = location[0] if location and location[0] in declared else "unexpected_argument"
             kind = item.get("type", "invalid")
+            name = (
+                _path(location, kind)
+                if location and location[0] in declared
+                else "unexpected_argument"
+            )
             reason = item["msg"][:REASON_LIMIT] if kind in SHAPE_MESSAGES else "Invalid value"
             problems.append((str(name), kind, reason))
     if not problems:

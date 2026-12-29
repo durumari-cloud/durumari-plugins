@@ -125,7 +125,9 @@ async def test_every_context_branch_uses_only_the_explicit_target(name, argument
     async with Client(create_context_server(operations)) as client:
         result = await client.call_tool(name, {**arguments, "project_ref": PROJECT_A})
     assert not result.is_error
-    assert json.loads(result.content[0].text) == {"project_id": PROJECT_A, "method": method}
+    value = json.loads(result.content[0].text)
+    value.pop("structured_data", None)  # status's fixed guidance on table rows
+    assert value == {"project_id": PROJECT_A, "method": method}
     assert operations.selected == [PROJECT_A]
     assert len(operations.calls) == 1
     assert operations.calls[0][0:2] == (PROJECT_A, method)

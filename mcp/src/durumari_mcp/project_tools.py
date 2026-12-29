@@ -14,6 +14,11 @@ from durumari_mcp.credentials import AdapterError
 # Place operations on the account connection's places path (place_admin).
 PLACE_ACTIONS = frozenset({"rename_cloud", "rename_space", "restore_cloud", "restore_space"})
 # What status shows of a cloud's plan: no subscription, payment or billing-management fields.
+# Agents searched Context for contacts that a custom table's row held (2026-12-21).
+STRUCTURED_DATA = (
+    "Contacts, rosters, vendors and other structured records live in table rows, not "
+    "Context text: durumari_document_type action=list, then action=rows with type_id and q."
+)
 PLAN_FIELDS = (
     "plan",
     "plan_source",
@@ -46,7 +51,12 @@ def register_project_tools(
             plan = cloud_admin("durumari_billing", {"action": "cloud_plan", "cloud_id": cloud})
         except Exception:  # noqa: BLE001 - the plan never fails the status call
             return {**result, "plan": "unavailable"}
-        return {**result, "plan": {k: plan.get(k) for k in PLAN_FIELDS if k in plan}}
+        shown = {k: plan.get(k) for k in PLAN_FIELDS if k in plan}
+        limits = shown.get("limits")
+        if isinstance(limits, dict):
+            # Read at every start of work: a limit that is not set is left out.
+            shown["limits"] = {k: v for k, v in limits.items() if v is not None}
+        return {**result, "plan": shown}
 
     def durumari_space(
         action: Literal[
@@ -106,16 +116,14 @@ def register_project_tools(
     ) -> CallToolResult:
         """Inspect or navigate spaces, conversations, and browser tasks.
 
-        action=status: show target space, languages, Policy index, unconfirmed writes, and
-        the space's cloud plan with its limits and usage (plan; read only).
-        action=catalog: browse accessible clouds/spaces (optional cloud_id, query, after).
-        action=conversation_start: start a new conversation's cloud/space selection.
-        action=select: select space using conversation_ref, expected_revision, request_key,
-        and one of project_id or project_url.
-        action=disconnect: clear conversation_ref's space selection.
-        action=interaction_status / resource_status: recover a browser task's result.
-        action=members: list members (user_id, display_name, role) of a cloud (cloud_id) or
-        space (project_id).
+        action=status (default): the space, languages, Policy index, work to continue,
+        unconfirmed writes, and the cloud's plan with its usage and the limits that are set
+        (read only). action=catalog: accessible clouds/spaces (cloud_id, query, after).
+        action=conversation_start / select / disconnect: a conversation's space selection;
+        select takes conversation_ref, expected_revision, request_key and one of project_id or
+        project_url. action=interaction_status / resource_status: recover a browser task's
+        result. action=members: user_id, display_name and role in a cloud (cloud_id) or space
+        (project_id).
         """
         if action == "status":
             if targeted is None:
@@ -127,6 +135,8 @@ def register_project_tools(
                     result = view.status()
                 else:
                     result = view.status(known_policy_sha256=known_policy_sha256)
+                if isinstance(result, dict) and callable(getattr(view, "document_types", None)):
+                    result = {**result, "structured_data": STRUCTURED_DATA}
                 return with_plan(result)
 
             return safe(status)

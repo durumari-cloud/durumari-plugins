@@ -20,15 +20,16 @@
   // Titles follow the server's candidate kinds (glossary Proposal.kind plus the deterministic `discovery`); an unknown kind is never shown raw.
   const panel=card(kinds[value.kind]||'정리 제안',value.reason||'정리 이유가 아직 없어요.',parent);panel.classList.add('term-candidate');badge(panel,statuses[value.status]||'후보');if(value.blocked)badge(panel,'선행 확인 필요');
   if(value.term)term(value.term,panel,meta);if(value.expression)panel.append(el('p',value.expression));for(const evidence of value.evidence||[])sourceButton(panel,meta.project_ref,{context_id:evidence.context_id,revision:evidence.context_revision});
-  if(value.term_id&&value.term){const token=d.epoch;button(panel,'현재 정의와 비교',async()=>{const current=await dataTool('durumari_glossary_read',{view:'term',project_ref:meta.project_ref,options:{id:value.term_id}});if(token!==d.epoch)return;if(current.id!==value.term_id||current.revision!==value.base_revision){panel.append(el('p','기준 판본이 바뀌었어요. 최신 정의를 다시 검토해 주세요.','domain-meta'));return;}const compare=el('div','','domain-diff');panel.append(compare);const before=card('현재 정의','',compare),after=card('제안한 정의','',compare);term(current,before,meta);term(value.term,after,meta);});}
+  if(value.term_id&&value.term){const token=d.epoch;button(panel,'현재 정의와 비교',async()=>{const current=await dataTool('durumari_glossary',{action:'term',project_ref:meta.project_ref,options:{id:value.term_id}});if(token!==d.epoch)return;if(current.id!==value.term_id||current.revision!==value.base_revision){panel.append(el('p','기준 판본이 바뀌었어요. 최신 정의를 다시 검토해 주세요.','domain-meta'));return;}const compare=el('div','','domain-diff');panel.append(compare);const before=card('현재 정의','',compare),after=card('제안한 정의','',compare);term(current,before,meta);term(value.term,after,meta);});}
   if(typeof value.web_url==='string')button(panel,'검토 화면 열기',()=>openLink(value.web_url));return panel;
  }
  d.handlers.push((source,meta)=>{
-  if(!['durumari_glossary_read','durumari_glossary_submit'].includes(meta.tool))return false;
-  if(meta.tool==='durumari_glossary_submit'||meta.view==='operation'){
+  if(meta.tool!=='durumari_glossary')return false;
+  meta={...meta,view:meta.action||'terms'};
+  if(['create','update','observe','propose','operation'].includes(meta.view)){
    if(source.status!=='stored')return false;d.start('용어사전 변경을 기록했어요','서버 저장 결과예요. 후보 저장과 현재 용어 채택은 구분해요.');
    const panel=card(source.candidate?'정리 제안 저장':'용어 항목 저장','');if(source.candidate){badge(panel,statuses[source.candidate.status]||'후보');badge(panel,'버전 '+source.candidate.revision);}if(source.term)badge(panel,'항목 버전 '+source.term.revision);
-   const token=d.epoch;button(panel,'현재 결과 다시 확인',async()=>{let value=await dataTool('durumari_glossary_read',{view:source.candidate?'candidates':'term',project_ref:meta.project_ref,options:{id:source.candidate?.id||source.term?.id}});if(token!==d.epoch)return;if(source.candidate)value={...value,items:(value.items||[]).filter(row=>row.id===source.candidate.id)};else if(value.id!==source.term?.id)throw new Error('term_changed');render(value,{...meta,tool:'durumari_glossary_read',view:source.candidate?'candidates':'term'});});return true;
+   const token=d.epoch;button(panel,'현재 결과 다시 확인',async()=>{let value=await dataTool('durumari_glossary',{action:source.candidate?'candidates':'term',project_ref:meta.project_ref,options:{id:source.candidate?.id||source.term?.id}});if(token!==d.epoch)return;if(source.candidate)value={...value,items:(value.items||[]).filter(row=>row.id===source.candidate.id)};else if(value.id!==source.term?.id)throw new Error('term_changed');render(value,{...meta,tool:'durumari_glossary',action:source.candidate?'candidates':'term',view:source.candidate?'candidates':'term'});});return true;
   }
   return render(source,meta);
  });

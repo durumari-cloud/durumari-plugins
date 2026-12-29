@@ -196,10 +196,12 @@ def parser():
         if name == "status":
             command.add_argument("--change", choices=("git-init", "move", "detach"))
     depth = commands.add_parser(
-        "prompt-context", help="Show or set per-message related Context depth"
+        "prompt-context",
+        help="Show or set per-message related Context depth and the record to continue",
     )
     depth.add_argument("--workspace", required=True)
     depth.add_argument("--depth")
+    depth.add_argument("--work-record")
     depth.add_argument("--all-projects", action="store_true")
     return result
 
@@ -441,6 +443,8 @@ def execute(args):
         command += ["prompt-context", "--workspace", str(root)]
         if args.depth:
             command += ["--depth", args.depth]
+        if args.work_record:
+            command += ["--work-record", args.work_record]
         if args.all_projects:
             command.append("--all-projects")
     else:

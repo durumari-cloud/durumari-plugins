@@ -15,9 +15,12 @@ from durumari_mcp.legacy import tool_pattern
 # (durumari#302).
 KOREAN_CREDENTIAL_VALUE = secret_patterns.KOREAN_CREDENTIAL_VALUE
 SENSITIVE = secret_patterns.SENSITIVE
+# Between two words, only the nearest pair is looked for: `secret.*use` read the rest of a
+# tool's input again from every `secret` in it (#992).
 SECRET_TOOLS = re.compile(tool_pattern(
-    r"(?:durumari_use_secret|durumari_sign_payload|secret.*(?:reveal|resolve|use)|"
-    r"(?:get|read|reveal).*secret|(?:login|credential|password)|"
+    r"(?:durumari_use_secret|durumari_sign_payload|"
+    r"secret(?:(?!secret).)*?(?:reveal|resolve|use)|"
+    r"(?:get|read|reveal)(?:(?!get|read|reveal).)*?secret|(?:login|credential|password)|"
     r"durumari_context_(?:read|query)|durumari_read_context)"),
     re.IGNORECASE,
 )
@@ -70,7 +73,7 @@ def simple_project_read_wrapper(name: str, arguments: Any) -> bool:
     if len(arguments) > 16_384:
         return False
     call = re.fullmatch(
-        r"\s*text\(\s*await\s+tools\.([A-Za-z0-9_]+)\(\s*(\{.*\})\s*\)\s*\)\s*;?\s*",
+        r"\s*text\(\s*await\s+tools\.([A-Za-z0-9_]+)\(\s*(\{.*\})\s*\)\s*\)\s*+(?:;\s*+)?",
         arguments, re.DOTALL,
     )
     if call is None or not DIRECT_PROJECT_READ.fullmatch(call[1]):

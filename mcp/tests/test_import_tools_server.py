@@ -33,15 +33,35 @@ async def test_server_lists_import_with_write_scopes_and_binds_import_manage():
             {"type": "oauth2", "scopes": ["context:read", "context:write"]}
         ]
         assert set(tool.input_schema["properties"]) == {
-            "project_ref",
+            # A bound connection's list leaves out project_ref and target_project_id, as
+            # for every tool with an optional space; the calls below still pass it.
             "request_key",
             "action",
             "approved_by_person",
             "pages",
             "databases",
+            "filename",
+            "size",
+            "upload_id",
+            "source_id",
+            "after",
+            "offset",
+            "plan",
         }
-        assert tool.input_schema["properties"]["action"]["enum"] == ["browser", "notion_prepare"]
-        assert set(tool.input_schema["required"]) == {"project_ref", "request_key"}
+        assert tool.input_schema["properties"]["action"]["enum"] == [
+            "browser",
+            "notion_prepare",
+            "upload_start",
+            "upload_status",
+            "upload_outline",
+            "upload_page",
+            "upload_plan",
+            "upload_documents",
+            "upload_report",
+            "upload_cancel",
+        ]
+        # Which space and key an action needs is checked per action.
+        assert "required" not in tool.input_schema
         assert tool.annotations.read_only_hint is False
         assert tool.annotations.destructive_hint is False
         assert tool.annotations.open_world_hint is False

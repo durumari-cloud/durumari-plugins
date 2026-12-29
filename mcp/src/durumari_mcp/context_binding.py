@@ -21,7 +21,7 @@ from durumari_mcp.config_json import render as render_json
 from durumari_mcp.credentials import AdapterError, profile_name
 from durumari_mcp.legacy import manifest_path
 from durumari_mcp.local_upgrade import USER_KEYS, save_backup
-from durumari_mcp.onboarding import END, START, inside, merge_hooks
+from durumari_mcp.onboarding import inside, merge_hooks
 from durumari_mcp.project_credentials import ProjectProfile
 from durumari_mcp.server_aliases import identity as server_identity
 from durumari_mcp.server_aliases import same_server
@@ -438,7 +438,7 @@ def install_binding(
             if SERVER in servers and not owned(servers[SERVER]):
                 raise AdapterError("existing_mcp_binding_conflict")
             if path_name == ".mcp.json" and {"claude", "copilot"} <= set(agents):
-                # One shared entry serves both hosts; the label is only a local check.
+                # One shared entry serves both hosts, so its label names neither.
                 args = [*arguments, "--client", "mcp"]
             servers[SERVER] = {"command": sys.executable, "args": args}
             if path_name == ".mcp.json" and "copilot" in agents:
@@ -609,11 +609,8 @@ def remove_binding(profile: ProjectProfile, name: str) -> dict[str, list[str]]:
     for instruction in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
         path = inside(root, root / instruction)
         if path.exists():
-            files[instruction] = re.sub(
-                re.escape(START) + r".*?" + re.escape(END),
-                "",
-                path.read_text(encoding="utf-8"),
-                flags=re.S,
+            files[instruction] = instruction_files.without_blocks(
+                path.read_text(encoding="utf-8")
             )
     # The shared manifest stays for the team; only a legacy copy of this grant's
     # per-user keys is taken out of it.

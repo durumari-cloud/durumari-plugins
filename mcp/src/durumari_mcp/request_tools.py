@@ -90,12 +90,53 @@ def check_line(line: Sequence[Step], cc_ids: Sequence[str]) -> None:
         raise AdapterError("approval_line_invalid")
 
 
+OptionId = Annotated[str, Field(pattern=r"^[A-H]$")]
+# decide: an option id, or "other" with the person's own words in other_text.
+PickedOption = Annotated[str, Field(pattern=r"^(?:[A-H]|other)$")]
+OPTION_LIMIT = 8
+
+
+class RequestOption(_Input):
+    """One choice laid out for the person; only a person picks it."""
+
+    id: OptionId
+    title: str = Field(min_length=1, max_length=120)
+    reason: str | None = Field(default=None, max_length=300)
+    impact: str | None = Field(default=None, max_length=300)
+
+
+def check_options(
+    options: Sequence[RequestOption] | None, recommended: str | None, allow_other: bool | None
+) -> None:
+    """Two or more options with distinct ids, one of them recommended."""
+    if not options:
+        if recommended is not None or allow_other is not None:
+            raise AdapterError("request_options_invalid")
+        return
+    ids = [option.id for option in options]
+    if len(ids) < 2 or len(ids) != len(set(ids)) or recommended not in ids:
+        raise AdapterError("request_options_invalid")
+
+
 class RequestItem(_Input):
     question: str = Field(min_length=1, max_length=2000)
     details: str | None = Field(default=None, max_length=6000)
     references: list[ItemReference] | None = Field(default=None, max_length=8)
     reference_url: Url | None = None
     merge_request: MergeRequest | None = None
+    # A/B/C... for the person to pick from, with one recommended; allow_other (default true)
+    # lets them write their own answer instead.
+    options: list[RequestOption] | None = Field(default=None, max_length=OPTION_LIMIT)
+    recommended_option_id: OptionId | None = None
+    allow_other: bool | None = None
+
+    @model_validator(mode="after")
+    def valid_options(self) -> "RequestItem":
+        try:
+            check_options(self.options, self.recommended_option_id, self.allow_other)
+        except AdapterError:
+            raise ValueError("two or more options, one recommended") from None
+        return self
 
 
 class Basis(_Input):
@@ -144,16 +185,29 @@ def register_request_tools(
         history_before: Annotated[str | None, Field(max_length=36)] = None,
         query: str | None = None,
         project_ref: Reference | None = None,
+        target_project_id: Annotated[
+            Reference | None,
+            Field(description="Explicit project UUID for account-scoped connections."),
+        ] = None,
     ) -> CallToolResult:
         """List/read decision requests or resolve approval-line participants.
 
         action=list: list requests (scope: needs_me default, assigned, sent, open).
         action=read: read request approval line, items, trail, events (needs request_id).
         action=participants: list/search members for approval lines (optional query).
+        A person's short reply with no clear object ("근거가 변경됐어", "그거 승인") refers to
+        their open requests: list scope=sent and needs_me first, read the recently changed
+        one, and act on it instead of asking what they meant. need=recheck: your request's
+        evidence changed; re-pin it, or cancel a superseded one on the user's instruction.
         """
         if action == "participants":
             return safe(
-                lambda: requests("participants", _body(query=query, project_ref=project_ref))
+                lambda: requests(
+                    "participants",
+                    _body(
+                        query=query, project_ref=project_ref, target_project_id=target_project_id
+                    ),
+                )
             )
         if action == "read":
             if not request_id:
@@ -165,10 +219,17 @@ def register_request_tools(
                         request_id=request_id,
                         history_before=history_before,
                         project_ref=project_ref,
+                        target_project_id=target_project_id,
                     ),
                 )
             )
-        body = _body(scope=scope, after=after or None, limit=limit, project_ref=project_ref)
+        body = _body(
+            scope=scope,
+            after=after or None,
+            limit=limit,
+            project_ref=project_ref,
+            target_project_id=target_project_id,
+        )
         return safe(lambda: requests("list", body))
 
     def durumari_request_write(
@@ -195,22 +256,36 @@ def register_request_tools(
         references: Annotated[list[ItemReference] | None, Field(max_length=8)] = None,
         reference_url: Url | None = None,
         merge_request: MergeRequest | None = None,
+        options: Annotated[
+            list[RequestOption] | None, Field(max_length=OPTION_LIMIT)
+        ] = None,
+        recommended_option_id: OptionId | None = None,
+        allow_other: bool | None = None,
         expected_round: Revision | None = None,
         response: Literal["reviewed", "changes_requested"] | None = None,
         choice: Literal["approve", "reject", "hold", "decline", "agree"] | None = None,
         reason: Annotated[str | None, Field(min_length=1, max_length=2000)] = None,
         outcome: Literal["confirmed", "declined", "deferred"] | None = None,
         followup_url: Url | None = None,
+        option_id: PickedOption | None = None,
+        other_text: Annotated[str, Field(max_length=2000)] = "",
         user_instruction: UserInstruction | None = None,
         project_ref: Reference | None = None,
+        target_project_id: Annotated[
+            Reference | None,
+            Field(description="Explicit project UUID for account-scoped connections."),
+        ] = None,
     ) -> CallToolResult:
         """Create, note, revise, respond, decide, or cancel a decision request.
 
         action=create: needs title, items, approval_line.
         action=note: needs request_id, base_revision, text (Agent review note).
-        action=revise: needs request_id, base_revision, item_id, text.
+        action=revise: needs request_id, base_revision, item_id, text; options replace the
+        item's options (with recommended_option_id), an empty list removes them.
         action=respond/decide: needs request_id, base_revision, item_id, expected_round,
-        user_instruction, and response (respond) or choice/outcome (decide).
+        user_instruction, and response (respond) or choice/outcome (decide). An item with
+        options needs option_id at its final approve: the option the person named, or
+        "other" with their own words in other_text. Never pick an option yourself.
         action=cancel: needs request_id, base_revision, reason, user_instruction.
         """
         if action == "create":
@@ -226,6 +301,7 @@ def register_request_tools(
                 reviewers=reviewers,
                 due_at=due_at,
                 project_ref=project_ref,
+                target_project_id=target_project_id,
             )
 
             def create() -> dict[str, Any]:
@@ -258,6 +334,7 @@ def register_request_tools(
                 recommendation=recommendation,
                 basis=basis,
                 project_ref=project_ref,
+                target_project_id=target_project_id,
             )
             return safe(lambda: requests("note", body))
 
@@ -274,9 +351,18 @@ def register_request_tools(
                 references=references,
                 reference_url=reference_url,
                 merge_request=merge_request,
+                options=options,
+                recommended_option_id=recommended_option_id,
+                allow_other=allow_other,
                 project_ref=project_ref,
+                target_project_id=target_project_id,
             )
-            return safe(lambda: requests("revise", body))
+
+            def revise() -> dict[str, Any]:
+                check_options(options, recommended_option_id, allow_other)
+                return requests("revise", body)
+
+            return safe(revise)
 
         if action == "cancel":
             if item_id is not None or not (reason and user_instruction):
@@ -288,6 +374,7 @@ def register_request_tools(
                 reason=reason,
                 user_instruction=user_instruction,
                 project_ref=project_ref,
+                target_project_id=target_project_id,
             )
             return safe(lambda: requests("cancel", body))
 
@@ -307,6 +394,7 @@ def register_request_tools(
                 user_instruction=user_instruction,
                 text=text,
                 project_ref=project_ref,
+                target_project_id=target_project_id,
             )
 
             def respond() -> dict[str, Any]:
@@ -328,10 +416,17 @@ def register_request_tools(
             reason=reason,
             user_instruction=user_instruction,
             followup_url=followup_url,
+            option_id=option_id,
+            other_text=other_text or None,
             project_ref=project_ref,
+            target_project_id=target_project_id,
         )
 
         def decide() -> dict[str, Any]:
+            if option_id is not None and choice != "approve":
+                raise AdapterError("approval_option_invalid")
+            if (option_id == "other") != bool(other_text.strip()):
+                raise AdapterError("approval_option_invalid")
             if (choice is None) == (outcome is None):
                 raise AdapterError("approval_choice_invalid")
             if outcome is not None and not (text.strip() and reason):

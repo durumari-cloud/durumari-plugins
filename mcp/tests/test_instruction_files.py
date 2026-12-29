@@ -51,7 +51,7 @@ def test_block_holds_only_durumaris_unchanging_default_contract():
     # Rules the MCP server instructions already carry stay out of every team's file.
     assert "server instructions and tool descriptions" in block
     assert "durumari-mcp context search/list/read CLI" in block
-    assert "work-log" in block
+    assert "action=save when it finishes or stops, before that only once all its" in block
     assert "ask the user before acting" in block
     assert "Agent reports do not constitute human approval" in block
     assert ".durumari/skills/<name>" in block

@@ -32,7 +32,7 @@
 - 플러그인, runtime wheel, MCP 서버 식별자는 같은 패키지에서 항상 같은 값이어야 합니다. `plugins/build_release.py`가 manifest와 wheel의 버전이 다르면 빌드를 중단합니다. `tests/test_version_info.py`는 MCP 식별자까지 같은지 확인합니다.
 - 서버 릴리스와 Context API 버전은 플러그인 버전과 별개입니다. 호환성은 `context_api`로 판단합니다.
 - 개발 소스(`dev`)의 버전은 공개 다운로드보다 앞설 수 있습니다. 안내에는 공개 다운로드 버전을 씁니다.
-- 기존 폴더 경로의 `durumari-mcp context-status`와 MCP `durumari_space` action=`status`는 연결 상태, 미전송 수, `runtime_version`, 연결된 `server`, 공개 `server_release`(`release_id`, `context_api`)를 보여 줍니다. 서버 릴리스를 조회하지 못하면 `unavailable`로 표시하고 연결 상태에는 영향을 주지 않습니다. 계정 상태는 계정 연결 메타데이터·runtime·server를, 선택한 `project_ref`의 상태는 해당 프로젝트와 미전송 수를 추가로 보여 줍니다. 토큰과 비밀값은 출력하지 않습니다.
+- 기존 폴더 경로의 `durumari-mcp context-status`와 MCP `durumari_space` action=`status`는 연결 상태, 미전송 수, `runtime_version`, 연결된 `server`, 공개 `server_release`(`release_id`, `context_api`)를 보여 줍니다. `runtime_version`은 그 프로그램이 켜질 때의 버전입니다. 앱을 켜 둔 채 업데이트해 설치된 버전과 달라지면 `update.state`가 `restart_required`이고, 앱을 껐다 켜야 새 버전으로 실행됩니다. 서버 릴리스를 조회하지 못하면 `unavailable`로 표시하고 연결 상태에는 영향을 주지 않습니다. 계정 상태는 계정 연결 메타데이터·runtime·server를, 선택한 `project_ref`의 상태는 해당 프로젝트와 미전송 수를 추가로 보여 줍니다. 토큰과 비밀값은 출력하지 않습니다.
 
 ## 과거 공개·운영 확인 기록 (2026-10-10)
 

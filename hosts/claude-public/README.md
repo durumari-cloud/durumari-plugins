@@ -65,7 +65,8 @@ you ask, and most refuse a change based on an outdated revision.
   has confirmed.
 - `durumari_context_manage`: set your own favourite and "read" marks, wake an archived
   document, or import from a legacy archive.
-- `durumari_work_log_write`: create, update or import a work log; send or answer a
+- `durumari_work_log_write`: save where a task stands in one call; create, update or
+  import a work log; send or answer a
   teammate work-log request (the teammate is notified in Durumari); claim or release a
   file or branch; delete a work log's raw material (cannot be restored) or change who
   may read it.
@@ -121,6 +122,11 @@ adds these groups. They are not part of this plugin's connection.
   change (checkout, cancel, resume, seats, change plan); preparing asks the payment
   provider for a price, and it never charges or changes a plan: **you confirm and pay on
   the web**.
+- `integrations`: `durumari_folder_sync` creates, changes, deletes or runs bidirectional
+  folder or Git Markdown sync configurations; conflicting human edits are held for review
+  rather than overwritten. `durumari_mail_gateway` reads, issues, reissues or disables the
+  space's private mail-in address, its registered senders and its scopes; by default mail
+  sent there can save a document or ask for a read/search reply, and nothing else.
 - `skills`: adds the `share` action of `durumari_skill_manage`, which prepares a
   change to who may read or edit a Skill (**you approve on the web** with your password).
 - `transcripts`: `durumari_transcript_read` searches and reads meeting transcripts that

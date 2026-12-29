@@ -159,3 +159,42 @@ async def test_an_unknown_action_is_refused_before_the_client():
         answer = await client.call_tool("durumari_graph_read", {"action": "delete"})
     assert answer.is_error
     assert operations.calls == []
+
+
+class BoundTables(Plain):
+    """A project-bound connection: files and table reads, none of the web extras."""
+
+    def __init__(self):
+        self.calls = []
+
+    def files(self, action, body):
+        return {}
+
+    def document_types(self):
+        self.calls.append(("list",))
+        return {"items": []}
+
+    def document_rows(self, type_id, query):
+        self.calls.append(("rows", type_id, query))
+        return {"items": []}
+
+
+@pytest.mark.anyio
+async def test_a_bound_connection_reads_table_rows_and_offers_no_table_change():
+    operations = BoundTables()
+    async with Client(create_context_server(operations)) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        tool = tools["durumari_document_type"]
+        await client.call_tool("durumari_document_type", {})
+        await client.call_tool(
+            "durumari_document_type", {"action": "rows", "type_id": "vendors", "q": "Acme"}
+        )
+        refused = await client.call_tool(
+            "durumari_document_type", {"action": "add_row", "type_id": "vendors"}
+        )
+    assert tool.annotations.read_only_hint is True
+    assert tool.meta["securitySchemes"] == [{"type": "oauth2", "scopes": ["context:read"]}]
+    assert tool.input_schema["properties"]["action"]["enum"] == ["list", "rows"]
+    assert refused.is_error
+    assert operations.calls == [("list",), ("rows", "vendors", {"q": "Acme"})]
+    assert "durumari_context_view" not in tools

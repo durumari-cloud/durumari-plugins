@@ -3,6 +3,8 @@ catches, what it must let through, and what it knowingly misses."""
 
 import base64
 import hashlib
+import random
+import re
 import time
 
 import pytest
@@ -152,6 +154,13 @@ def test_both_sides_kept_what_each_caught_before_the_merge():
         # One line with many matches: line numbers were counted from the start per match.
         "PASSWORD=abcd " * 74_000,
         ("token " + "a1B2c3D4e5F6g7H8i9J0kL ") * 20_000,
+        # One run with many token starts was read again from each of them (durumari#992).
+        "eyJ-" * 250_000,
+        "eyJ-abcdefgh." + "eyJ-" * 250_000,
+        # Every pair has an edge where a value may start (durumari#1020).
+        "값a" * 500_000,
+        "값eyJ" * 250_000,
+        "값sk-" * 250_000,
     ],
     ids=[
         "labels without keys",
@@ -160,6 +169,11 @@ def test_both_sides_kept_what_each_caught_before_the_merge():
         "labels only",
         "one line, many assignments",
         "one line, many labelled keys",
+        "one run, many token starts",
+        "a first part, then many token starts",
+        "an edge at every other letter",
+        "token starts between Korean letters",
+        "key starts between Korean letters",
     ],
 )
 def test_large_inputs_are_scanned_in_linear_time(text):
@@ -167,6 +181,128 @@ def test_large_inputs_are_scanned_in_linear_time(text):
     secret_patterns.matches(text)
     secret_patterns.find(text)
     assert time.monotonic() - started < 2
+
+
+OLD_JWT = re.compile(
+    secret_patterns.EDGE
+    + r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"
+    + secret_patterns.VALUE_END,
+    re.IGNORECASE,
+)
+START, LONG = "ey" + "J", "a1B2c3D4"
+JWT_PARTS = [
+    *(START, START.upper(), START + LONG, "." + START + LONG, "." + START + LONG, "." + LONG),
+    *(LONG, "-", "_", ".", " ", "가", "x", "\n"),
+]
+
+
+def test_a_json_web_token_is_found_where_it_was_before():
+    rng = random.Random(992)
+    found = 0
+    for _ in range(60_000):
+        text = "".join(rng.choices(JWT_PARTS, k=rng.randint(1, 9)))
+        old = OLD_JWT.search(text)
+        lines = [finding.line for finding in secret_patterns.find(text)]
+        assert lines[:1] == ([text.count("\n", 0, old.start()) + 1] if old else []), repr(text)
+        found += old is not None
+    assert found > 1_000  # the inputs do reach the pattern
+
+
+# One value of each format that needs an edge before or after it (durumari#1020).
+VALUES = {
+    "openai": "s" + "k-" + "fake1234" * 3,
+    "github": "gh" + "p_" + "fake1234" * 3,
+    "github fine-grained": "github" + "_pat_" + "fake1234" * 3,
+    "durumari": "mp" + "a_" + "fake1234" * 3,
+    "aws": "AK" + "IA" + "ABCDEFGHIJKLMNOP",
+    "aws session": "AS" + "IA" + "ABCDEFGHIJKLMNOP",
+    "slack": "xo" + "xb-" + "1234567890-fake",
+    "stripe": "s" + "k_live_" + "fake1234" * 2,
+    "gitlab": "gl" + "pat-" + "fake1234fake1234fake",
+    "hugging face": "h" + "f_" + "fake1234" * 4,
+    "npm": "np" + "m_" + "fake12345" * 4,
+    "pypi": "py" + "pi-AgE" + "fake1234" * 7,
+    "google oauth": "ya" + "29." + "fake1234" * 4,
+    "telegram bot": "123456789" + ":AA" + "fake1234" * 4 + "f",
+    "jwt": START + "hbGciOiJI." + START + "zdWIiOiIx.c2lnbmF0dXJl",
+    "google": "AI" + "za" + "fake1234" * 4 + "fak",
+    "connection string": "postgresql" + "://app:hunter2x@db.internal:5432/app",
+    "assigned": "pass" + "word=hunter2x",
+    "assigned key": "secret" + "_key=hunter2x",
+}
+SENTENCES = {
+    "a particle after it": "운영 키는 {}이고 내일 바꾼다",
+    "a particle before it": "값은{} 이다",
+    "particles on both sides": "값은{}를 쓴다",
+    "blanks": "운영 키는 {} 이고 내일 바꾼다",
+    "backticks": "운영 키는 `{}`를 쓴다",
+    "brackets": "운영 키({})를 쓴다",
+    "a line of its own": "운영 키\n{}\n끝",
+    "another script": "clé{}é",
+}
+
+
+@pytest.mark.parametrize("sentence", SENTENCES)
+@pytest.mark.parametrize("case", VALUES)
+def test_a_value_is_refused_whatever_letters_stand_beside_it(case, sentence):
+    text = SENTENCES[sentence].format(VALUES[case])
+    assert secret_patterns.matches(text)
+    assert capture.contains_sensitive(text) and local_import.sensitive(text)
+    line = 2 if "\n" in text else 1
+    assert {finding.line for finding in secret_patterns.find(text)} == {line}
+
+
+# What starts or looks like a credential in a Korean sentence and is none.
+NOT_VALUES = [
+    *("sk-로 시작하는 키", "AKIA로 시작하는 16자", "ghp_로 시작하는 토큰", "xoxb-는 봇 토큰이다"),
+    *("값은task-1234567890abcdef1234이고", "담당은risk-assessment-for-the-launch를 본다"),
+    *("키마스크disk-usage-by-container-name이고", "이름은my_ghp_fake1234fake1234fake1234이다"),
+    *("문서" + UUID + "를 고쳤다", "커밋" + HEX40 + "이고", "해시는" + HEX64 + "이다"),
+    *("링크는https://durumari.cloud/docs/skill-authoring-guide-for-teams를 본다",),
+    *("비밀번호는password라는 이름의 칸이다", "브랜치wave1/b2b-1020-secret-particle에"),
+]
+
+
+@pytest.mark.parametrize("text", NOT_VALUES)
+def test_a_korean_sentence_about_something_else_still_saves(text):
+    assert secret_patterns.find(text) == []
+    assert not capture.contains_sensitive(text) and not local_import.sensitive(text)
+
+
+def test_nothing_refused_with_the_old_edges_passes_now():
+    edges = (secret_patterns.EDGE, secret_patterns.VALUE_END)
+    source = secret_patterns.SENSITIVE.pattern
+    for edge in edges:
+        assert edge in source
+        source = source.replace(edge, r"\b")
+    old = re.compile(source, secret_patterns.SENSITIVE.flags)
+    parts = [
+        *VALUES.values(),
+        "이고",
+        "값은",
+        "é",
+        " ",
+        "-",
+        "_",
+        ".",
+        "a",
+        "Z",
+        "9",
+        "'",
+        "`",
+        "\n",
+    ]
+    rng = random.Random(1020)
+    kept = gained = 0
+    for _ in range(40_000):
+        text = "".join(rng.choices(parts, k=rng.randint(1, 5)))
+        before, now = bool(old.search(text)), bool(secret_patterns.SENSITIVE.search(text))
+        assert now or not before, repr(text)
+        kept += before
+        gained += now and not before
+        # Only a letter outside ASCII or a "-" at the end of a value makes a difference.
+        assert before == now or not text.isascii() or "-" in text, repr(text)
+    assert kept > 1_000 and gained > 1_000
 
 
 # Moving a code folder or a Notion workspace into Durumari through an AI (onboarding)

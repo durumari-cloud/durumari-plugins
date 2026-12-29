@@ -1,6 +1,6 @@
 ---
 name: durumari-update
-description: Check for and install a Durumari plugin and runtime update while keeping every project's connection, credentials and pending writes. Use when the user says "두루마리 업데이트", "새 버전 있어?", "플러그인 업데이트해 줘", or when session start or status reports update_available, update_required or client_update_required. Checking is safe; installing needs the user's yes first.
+description: Check for and install a Durumari plugin and runtime update, keeping connections, credentials and pending writes. Use for "두루마리 업데이트", "새 버전 있어?", or when session start or status reports update_available, update_required or client_update_required. Installing needs the user's yes first.
 ---
 
 # Update the Durumari plugin

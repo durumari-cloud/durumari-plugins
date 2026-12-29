@@ -41,11 +41,8 @@ FEATURE_TOOLS: tuple[tuple[str, str], ...] = (
     ("durumari_proposal_", "requests.enabled"),
     ("durumari_reviews_browser", "requests.enabled"),
     ("durumari_transcript_", "meetings.enabled"),
-    ("durumari_file_upload", "files.enabled"),
-    ("durumari_files_browser", "files.enabled"),
+    ("durumari_file", "files.enabled"),
     ("durumari_board_", "boards.enabled"),
-    ("durumari_file_list", "files.enabled"),
-    ("durumari_file_manage", "files.enabled"),
     ("durumari_graph", "graph.enabled"),
     ("durumari_context_archive", "archive.enabled"),
 )

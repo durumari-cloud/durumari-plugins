@@ -44,6 +44,8 @@ TOOLS = (
     "durumari_web_publication",
     "durumari_context_reference",
     "durumari_space_page",
+    "durumari_folder_sync",
+    "durumari_mail_gateway",
     "durumari_secret_admin",
 )
 
@@ -218,6 +220,58 @@ def register_web_surface_tools(
             },
         )
 
+    def durumari_folder_sync(
+        action: Literal["list", "get", "create", "update", "delete", "items", "run"],
+        target_project_id: Id | None = None,
+        config_id: Id | None = None,
+        status: Literal["synced", "conflict", "rejected"] | None = None,
+        config: dict[str, Any] | None = None,
+        run: dict[str, Any] | None = None,
+    ) -> CallToolResult:
+        """Manage bidirectional folder/Git Markdown sync configs and execute clean
+        push/pull syncs. Conflicts on both sides are held without overwrite and raise a
+        decision request; secret-like values and raw session dumps are rejected. Send
+        paths relative to the synced folder, under target_path, and only regular files read
+        inside it: never follow a symbolic link out of the folder."""
+        return call(
+            "durumari_folder_sync",
+            action,
+            {
+                "target_project_id": target_project_id,
+                "config_id": config_id,
+                "status": status,
+                "config": config,
+                "run": run,
+            },
+        )
+
+    def durumari_mail_gateway(
+        action: Literal["status", "issue", "reissue", "disable", "senders", "scopes"],
+        target_project_id: Id | None = None,
+        registered_senders: Annotated[
+            list[Annotated[str, Field(min_length=3, max_length=320)]] | None,
+            Field(max_length=20),
+        ] = None,
+        scopes: Annotated[
+            list[Literal["context.save", "context.read"]] | None,
+            Field(min_length=1, max_length=8),
+        ] = None,
+    ) -> CallToolResult:
+        """Read, issue, reissue or disable the space's private mail-in address, its
+        registered senders and its scopes (what mail to it may do: context.save saves or
+        appends a document, context.read answers read/search by mail; both by default).
+        A command outside the address's scopes is refused. Reissuing or disabling makes the
+        old address stop working."""
+        return call(
+            "durumari_mail_gateway",
+            action,
+            {
+                "target_project_id": target_project_id,
+                "registered_senders": registered_senders,
+                "scopes": scopes,
+            },
+        )
+
     both = ["context:read", "context:write"]
     # Hints name each tool's riskiest action, also when a person completes it on the web.
     # Public pages are read by anyone on the web and by search engines; page_pin changes
@@ -238,6 +292,19 @@ def register_web_surface_tools(
     )
     # edit replaces a page's content that every member sees.
     register(durumari_space_page, title="Space pages", required_scopes=both, destructive=True)
+    register(
+        durumari_folder_sync,
+        title="Folder and Git sync",
+        required_scopes=both,
+        destructive=True,
+    )
+    # reissue and disable end the old address at once.
+    register(
+        durumari_mail_gateway,
+        title="Mail-in address",
+        required_scopes=both,
+        destructive=True,
+    )
     # change opens the vault screen where a person changes grants, groups or policy.
     register(
         durumari_secret_admin,

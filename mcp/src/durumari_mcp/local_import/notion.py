@@ -31,12 +31,12 @@ TEXT_KINDS = frozenset({"text", "url", "email", "phone", "select", "status", "da
 LIST_KINDS = frozenset({"multi_select", "person", "relation"})
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:/\d{4}-\d{2}-\d{2})?$")
 # Notion MCP writes page links as Markdown links or as mention/page tags. Every repeat is
-# bounded and stops at the next opener of its kind (a URL holds no bare `[`, a tag no `<`),
+# bounded and stops at the next opener of its kind (a link holds no bare `[`, a tag no `<`),
 # so a body of unclosed `[](http://`, `<page` or `<page url="x"` is read in linear time
 # instead of once more from each opener (#569).
 MAX_URL = 2048
 MAX_ATTRIBUTES = 1000
-MARKDOWN_LINK = re.compile(rf"\[([^\]\n]{{0,300}})\]\((https?://[^)\s\[]{{1,{MAX_URL}}})\)")
+MARKDOWN_LINK = re.compile(rf"\[([^\[\]\n]{{0,300}})\]\((https?://[^)\s\[]{{1,{MAX_URL}}})\)")
 PAGE_TAG = re.compile(
     rf"<(mention-page|page)\b[^<>]{{0,{MAX_ATTRIBUTES}}}\burl=\"([^\"<>]{{1,{MAX_URL}}})\""
     rf"[^<>]{{0,{MAX_ATTRIBUTES}}}>([^<]{{0,300}})</\1>",

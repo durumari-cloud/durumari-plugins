@@ -5,12 +5,21 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
 
-def runtime_version() -> str:
-    """Installed ``durumari-mcp`` package version (the plugin bundle pins the same value)."""
+def installed_version() -> str:
+    """The ``durumari-mcp`` package on disk now (the plugin bundle pins the same value)."""
     try:
         return version("durumari-mcp")
     except PackageNotFoundError:
         return "0+unknown"
+
+
+# An update replaces the package under an open app, whose process keeps the code it started with.
+STARTED_VERSION = installed_version()
+
+
+def runtime_version() -> str:
+    """The version of the code this process runs."""
+    return STARTED_VERSION
 
 
 def user_agent() -> str:
@@ -79,3 +88,17 @@ def client_update(value: dict[str, Any] | None, installed: str) -> dict[str, Any
     if state != "current":
         result["action"] = "durumari-mcp update"
     return result
+
+
+def running_client_update(value: dict[str, Any] | None) -> dict[str, Any]:
+    """``client_update`` for this process, unless an update already waits for a restart."""
+    running, installed = runtime_version(), installed_version()
+    if parse_version(installed) and installed != running:
+        return {
+            "state": "restart_required",
+            "running_version": running,
+            "installed_version": installed,
+            "next_step": "This app was open during the update and still runs the older version. "
+            "Ask the person to quit and reopen the app.",
+        }
+    return client_update(value, running)

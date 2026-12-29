@@ -30,7 +30,7 @@
  function body(text,title){return durumariMarkdown.section(typeof text==='string'?text:'',title);}
  // A view reads with the target its tool call used: project_ref, or target_project_id on an account connection.
  function target(meta){return typeof meta?.project_ref==='string'?{project_ref:meta.project_ref}:typeof meta?.target_project_id==='string'?{target_project_id:meta.target_project_id}:{};}
- async function read(ref,id,revision,view,after){const args={...(ref&&typeof ref==='object'?ref:typeof ref==='string'?{project_ref:ref}:{}),context_id:id,revision,view:view||'document',budget_tokens:4000};if(after!=null&&after!=='')args.after=after;return dataTool('durumari_context_read',args);}
+ async function read(ref,id,revision,view,after){const args={...(ref&&typeof ref==='object'?ref:typeof ref==='string'?{project_ref:ref}:{}),context_id:id,revision,view:view||'document',budget_tokens:4000};if(after!=null&&after!=='')args.after=String(after);return dataTool('durumari_context_read',args);}
  function sourceButton(parent,ref,source){if(!source?.context_id)return;button(parent,source.section_id?'이 구간 원문 보기':'근거 원문 보기',async()=>{const token=epoch;const doc=await read(ref,source.context_id,source.revision);if(token!==epoch)return;if(doc.id!==source.context_id||(source.revision&&doc.revision!==source.revision))throw new Error('source_changed');
   if(source.section_id){// Move to the exact cited section; a changed section hash is never shown as the cited text.
    let page=doc,section=(page.sections||[]).find(item=>item?.id===source.section_id);const seen=new Set();
@@ -42,7 +42,7 @@
   card(doc.title||'근거 원문','',parent).append(body(documentBody(doc)));});}
  function accept(value){const meta=value?._meta?.domain;if(!meta)return false;let source;try{source=canonical(value);}catch{return false;}if(source?.error)return false;for(const handler of handlers)if(handler(source,meta,value))return true;return false;}
  function history(source,meta){
-  if(meta.tool!=='durumari_context_version'||meta.action!=='history')return false;
+  if(meta.tool!=='durumari_context_read'||meta.action!=='history')return false;
   start('문서의 변화 살펴보기','판본과 당시 상태를 확인해요. 조회만으로 복원되지 않아요.');
   const list=el('div','','domain-timeline');root.append(list);
   for(const item of source.items||[]){const c=card('버전 '+item.revision,[item.state,item.created_at,item.summary].filter(x=>typeof x==='string').join(' · '),list);sourceButton(c,target(meta),{context_id:meta.context_id,revision:item.revision});}
@@ -51,10 +51,10 @@
  // The saved document is named from the receipt at once; reading its text is a separate step that may be slow
  // or fail, and neither hides which document was saved (issue 1167).
  function changes(source,meta){
-  if(!['durumari_context_save','durumari_context_revise','durumari_context_operation','durumari_context_version'].includes(meta.tool)||meta.action==='history')return false;
+  if(meta.tool!=='durumari_context_write')return false;
   const valid=source?.status==='stored'&&typeof source.project_id==='string'&&typeof source.context_id==='string'&&Number.isSafeInteger(source.revision)&&source.revision>0;
   if(!valid)return false;
-  const action=meta.action||({'durumari_context_save':'create','durumari_context_revise':'patch'}[meta.tool])||'recover';
+  const action=({save:'create',revise:'patch'}[meta.action||'save'])||meta.action||'recover';
   const title=({create:'새 Context를 저장했어요',patch:'Context를 수정했어요',delete:'Context를 삭제했어요',restore:'과거 판본을 복원했어요',recover:'저장 결과를 확인했어요'})[action]||'저장 결과';
   const ref=target(meta),token=start(title,'서버 저장 확인 · 버전 '+source.revision);
   const doc=card('','');doc.classList.add('domain-saved');
@@ -70,9 +70,9 @@
   const named=(value,read)=>{if(typeof value==='string'&&value.trim()){name.textContent=value;id.hidden=true;}else if(name.textContent==='제목 확인 중'){name.textContent=read?'제목 없는 문서':'제목을 확인하지 못했어요';id.hidden=false;}};
   const link=typeof source.web_url==='string'?source.web_url:'';
   if(link&&action!=='delete')button(doc,'문서 열기',async()=>{await openLink(link);});
-  else if(meta.project_ref&&source.request_key)button(doc,'브라우저에서 결과 보기',async()=>{const task=await dataTool('durumari_context_result_browser',{project_ref:meta.project_ref,stored_request_key:source.request_key,request_key:crypto.randomUUID()});if(token!==epoch)return;await openLink(task.browser_url);if(token===epoch)doc.append(el('p','같은 저장 결과를 브라우저에서 열었어요.','domain-meta'));});
+  else if(meta.project_ref&&source.request_key)button(doc,'브라우저에서 결과 보기',async()=>{const task=await dataTool('durumari_open_ui',{surface:'context_result',project_ref:meta.project_ref,stored_request_key:source.request_key,request_key:crypto.randomUUID()});if(token!==epoch)return;await openLink(task.browser_url);if(token===epoch)doc.append(el('p','같은 저장 결과를 브라우저에서 열었어요.','domain-meta'));});
   if(action==='delete'){
-   button(doc,'문서 이력 보기',async()=>{const value=await dataTool('durumari_context_version',{action:'history',context_id:source.context_id,...ref});if(token===epoch)history(value,{...meta,action:'history',context_id:source.context_id});});
+   button(doc,'문서 이력 보기',async()=>{const value=await dataTool('durumari_context_read',{action:'history',context_id:source.context_id,...ref});if(token===epoch)history(value,{...meta,action:'history',context_id:source.context_id});});
    // The deleted document is named from its last version; a failed lookup leaves the ID, never an error.
    if(Number.isSafeInteger(meta.base_revision))read(ref,source.context_id,meta.base_revision).then(before=>{if(token===epoch&&before?.id===source.context_id)named(before.title,true);else if(token===epoch)named();},()=>{if(token===epoch)named();});else named();
    return true;}

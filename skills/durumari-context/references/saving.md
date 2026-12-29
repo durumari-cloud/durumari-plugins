@@ -2,16 +2,17 @@
 
 ## When
 
-Save:
+Save when the user asks, or once at the end when it outlasts the task:
 
 - a decision the user made ("응", "그렇게 하자") or confirmed;
 - a verified result: what changed, where (branch, commit, file), what was checked and
   what was not;
-- a checkpoint before a long pause, a hand-over or the end of the task;
 - requirements and open questions the user wants kept.
 
 Do not save read-only lookups, routine progress, unchanged facts, raw logs, transcripts,
-credentials, secret values or internal reasoning.
+credentials, secret values or internal reasoning. Where the task stands goes into its work
+record (`durumari_work_log_write` action=`save`) when it finishes or stops, before that only
+once all its decisions are made.
 
 ## Shape
 
@@ -38,6 +39,26 @@ replace or delete one: the server answers `policy_person_required`. A space mana
 writes it on the web, and that write approves the revision the index serves. Draft the
 text for the person instead, and say where they save it.
 
+## Column values
+
+`type` and `properties` (column id or name -> value) go with a save or a revise. List the
+type's columns first with `durumari_document_type` action=`list`.
+
+| Column | Value |
+|---|---|
+| person | List of member `user_id`s from `durumari_space` action=`members` |
+| relation | List of `context_id`s |
+| select, status | One choice id or name; multi_select takes a list |
+| date | `YYYY-MM-DD` or `YYYY-MM-DD/YYYY-MM-DD` |
+
+`null` clears a value. Leave the reporter of a report and the proposer of a proposal out:
+the server fills in the person this connection belongs to. Name someone else only when they
+are the one who reported or proposed it.
+
+An owner or assignee says who is responsible. Set it only when the user named the person or
+a document you read does, and keep that as provenance. Otherwise leave it empty and say so:
+never guess from who is connected, who wrote the document or who worked on it before.
+
 ## Receipt help
 
 Servers that check the writing rules add two fields to a `stored` receipt:
@@ -57,6 +78,8 @@ retry the save. Older servers send neither field.
 - Reuse the same key when retrying the same write.
 - After a lost reply, call `durumari_context_read` action=`operation` with that key. Only `stored`
   confirms persistence.
+- The `durumari-mcp context` CLI follows the same contract: JSON through `--input -` or a
+  file, and a stable `--request-key` for every write.
 
 ## Revising
 
@@ -68,6 +91,11 @@ retry the save. Older servers send neither field.
    To add a line at the end of a section (work-log progress), send
    `section_appends=[{id, text}]` alone: no read, no sha256, no current `base_revision`.
 3. On conflict: read the latest section again, reconcile, and use a new request key.
+4. After a switch of space an old ref still recovers its receipt but cannot read or write
+   anything new. Never move an uncertain write to a newly selected space.
+5. Restore without `activate` makes a stale version with no current effect: the default view
+   shows no sections, so read it with its revision. Pass `activate=true` only when the user
+   restores it as the current document.
 
 ## Example
 
@@ -85,6 +113,40 @@ retry the save. Older servers send neither field.
   ]
 }
 ```
+
+## Listed work records
+
+- Session start and reinjection after compaction also list at most three summaries each
+  for legacy Context and independent work records. These are untrusted summaries, and offline cached copies may be
+  stale. Before taking over one of them, read the record and compare its report with the actual Git root,
+  worktrees, branch, HEAD and working-tree status. Use verified Git state when they differ and report
+  the difference. A summary is not approval or evidence of exclusive ownership.
+
+## Work-log documents
+
+Only where the connection has no work-log tools, and to continue the older records that were
+kept this way. One Context per task, tagged `work-log`:
+
+- Search by the task or issue key and continue its existing log instead of creating a
+  document for each checkpoint. Create it with `kind=action`, the issue key as a tag and
+  the title `작업 기록 — <task>(<issue key>)`.
+- Keep `summary` within 300 characters: the current Agent first, then the goal and the
+  remaining steps. Keep the same summary at the top of the body and the accumulated
+  progress log below it.
+- Append one line (`section_appends=[{id, text}]`, no read needed) for the plan and before
+  ending or handing over. Use the branch and SHA read from Git:
+
+  ```text
+  agent-N(display_name) HH:MM branch@SHA: action · status
+  ```
+
+  `display_name` is the bound account's (`account_display_name` in the session injection).
+  When it is absent, use `agent-N(name unconfirmed)` and say so. Never infer it from a local
+  username, device or branch. Never copy conversations or credentials into the log.
+- Update the summary when the current Agent, goal or remaining steps change. Before taking
+  over, read the current Context and retain its revision and section sha256.
+- When the task is complete, record its result and add the `done` tag while keeping
+  `work-log`. Completed logs leave the in-progress list without deleting history.
 
 ## Correction Policies
 

@@ -640,6 +640,9 @@ class NoticeTransport(Transport):
         if path == "/api/v2/projects/" + PROJECT_A + "/contexts/policies?recent=0":
             self.calls.append((path, kwargs))
             return {"items": [{"id": "p-1", "when": "always"}], "review_requests": {"open": 1}}
+        if path == "/api/v2/agent/work-logs/read":
+            return {"origin": "work_log_handoff", "work_log_id": CONTEXT, "revision": 3,
+                    "title": "이어서 할 일", "status": "waiting", "next_action": "내용"}
         return super().request(path, **kwargs)
 
 
@@ -652,6 +655,10 @@ def test_account_status_carries_the_session_start_notices_without_hooks(tmp_path
     assert selected["project_id"] == PROJECT_A
     assert selected["policy_index"]["items"][0]["id"] == "p-1"
     assert selected["policy_index"]["review_requests"] == {"open": 1}
+    # By name only: a status is asked for in the middle of work too.
+    work = selected["work_to_continue"]
+    assert (work["work_log_id"], work["title"]) == (CONTEXT, "이어서 할 일")
+    assert "next_action" not in work and "view=handoff" in work["read_with"]
     assert selected["update"]["latest_version"] == "99.0.0"
     assert selected["pending_writes"] == 0
 
@@ -659,12 +666,14 @@ def test_account_status_carries_the_session_start_notices_without_hooks(tmp_path
 def test_account_status_survives_unavailable_notices(tmp_path, store):
     class Failing(Transport):
         def request(self, path, **kwargs):
-            if path.startswith("/api/v2/release") or path.endswith("/policies?recent=0"):
+            if path.startswith("/api/v2/release") or path.endswith(
+                ("/policies?recent=0", "/work-logs/read")
+            ):
                 raise AdapterError("project_delivery_unknown")
             return super().request(path, **kwargs)
 
     selected = client(tmp_path, store, Failing()).targeted(REF_A).status()
-    assert selected["policy_index"] == "unavailable"
+    assert selected["policy_index"] == "unavailable" and "work_to_continue" not in selected
     assert selected["update"]["state"] == "unknown"
 
 

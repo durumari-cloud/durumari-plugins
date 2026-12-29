@@ -27,7 +27,7 @@ from durumari_mcp.context_outbox import ContextOutbox
 from durumari_mcp.credentials import AdapterError, profile_name
 from durumari_mcp.project_gateway import ContextFailure, ProjectTransport, spent_busy
 from durumari_mcp.project_outbox import process_lock, state_root
-from durumari_mcp.version_info import client_update, parse_version, runtime_version
+from durumari_mcp.version_info import parse_version, running_client_update, runtime_version
 
 if TYPE_CHECKING:
     from durumari_mcp.account_skill_gateway import AccountSkillGateway
@@ -228,7 +228,7 @@ class AccountContextClient:
                 "state": "active",
                 "runtime_version": runtime_version(),
                 "server": self.profile.gateway_origin,
-                "update": client_update(self.release(), runtime_version()),
+                "update": running_client_update(self.release()),
             } | ({"legacy_folder": legacy} if (legacy := self.legacy_folder()) else {})
         except (ValueError, TypeError):
             raise AdapterError("account_connection_scope_changed") from None
@@ -347,6 +347,12 @@ class AccountContextClient:
         raise AdapterError("project_selection_required")
 
     def files(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
+        raise AdapterError("project_selection_required")
+
+    def stored_files(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
+        raise AdapterError("project_selection_required")
+
+    def import_uploads(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
         raise AdapterError("project_selection_required")
 
     def mutate(self, method: str, suffix: str, body: dict[str, Any], key: str) -> dict[str, Any]:
@@ -490,6 +496,20 @@ class AccountTargetView:
             prepare(body, action, account_root() if "file_path" in body else None),
         )
 
+    def import_uploads(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
+        """A Notion export or one file sent by upload address (durumari#1086)."""
+        return self._account.request(
+            "/api/v2/agent/import-uploads/" + action,
+            body={"arguments": body, **self._target()},
+        )
+
+    def stored_files(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
+        return self._account.request(
+            "/api/v2/agent/files/" + action,
+            body={**body, **self._target()},
+            idempotency_key=body.get("request_key"),
+        )
+
     def document_types(self) -> dict[str, Any]:
         project_id = self._resolve()
         return self._account.request(
@@ -504,7 +524,7 @@ class AccountTargetView:
 
     def read(self, suffix: str = "", **query: Any) -> dict[str, Any]:
         if not re.fullmatch(
-            r"(?:/search|/policies|/[A-Za-z0-9-]{1,64}(?:/(?:history|related|attachments))?"
+            r"(?:/search|/policies|/[A-Za-z0-9-]{1,64}(?:/(?:history|related|attachments|activity))?"
             r"|/meeting-transcripts/(?:search|sessions/[A-Za-z0-9_:-][A-Za-z0-9_.:-]{0,127}))?",
             suffix,
         ):
@@ -515,7 +535,7 @@ class AccountTargetView:
             key: value for key, value in query.items() if value is not None and value != ""
         }
         if parameters:
-            path += "?" + urlencode(parameters)
+            path += "?" + urlencode(parameters, doseq=True)
         return self._account.request(path, **self._target())
 
     def mutate(self, method: str, suffix: str, body: dict[str, Any], key: str) -> dict[str, Any]:
@@ -636,9 +656,20 @@ class AccountTargetView:
             notices: dict[str, Any] | str = self.policies(known_sha256=known_policy_sha256)
         except (AdapterError, ContextFailure):
             notices = "unavailable"
+        from durumari_mcp.work_record import pointer
+
+        try:
+            work = pointer(
+                self.work_logs("read", {"body": {"view": "handoff"}}),
+                project_id if self._direct else None,
+            )
+        except (AdapterError, ContextFailure):
+            work = None
         return {
             **value,
+            **({"work_to_continue": work} if work else {}),
             "project_id": project_id,
+            **({"writes_need": {"target_project_id": project_id}} if self._direct else {}),
             "pending_writes": pending.count,
             "pending_writes_this_session": session.count,
             "quarantined_writes_recovery_required": pending.recovery_required
@@ -664,7 +695,7 @@ class AccountTargetView:
         path = "/api/v2/agent/context/secrets" + suffix
         parameters = {key: value for key, value in query.items() if value}
         if parameters:
-            path += "?" + urlencode(parameters)
+            path += "?" + urlencode(parameters, doseq=True)
         # A direct target names its space with X-Durumari-Target-Project, a conversation
         # target with X-Durumari-Project-Ref; the server takes exactly one.
         return self._account.request(path, **self._target())
