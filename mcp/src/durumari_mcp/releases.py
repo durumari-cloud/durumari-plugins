@@ -1786,7 +1786,8 @@ def grok_enable_text(text: str, name: str) -> tuple[str, str]:
         else:
             for i in range(header + 1, end):
                 match = re.fullmatch(
-                    r"(\s*enabled\s*=\s*\[)(.*?)(,?\s*\]\s*(?:#.*)?)(\r?\n?)", lines[i]
+                    r"(\s*enabled\s*=\s*\[)(.*?)((?:,|(?<!\s))\s*\]\s*(?:#.*)?)(\r?\n?)",
+                    lines[i],
                 )
                 if match:
                     start, inner, close, newline = match.groups()
@@ -2045,7 +2046,9 @@ def install_host(client: str, catalog: Path, version: str) -> None:
 
 def retire_legacy_host(client: str) -> None:
     """Only after every replacement is verified, use the host's native lifecycle."""
-    command = [host_command(client), "plugin", "list", "--json"]
+    # Without a marketplace Codex also asks its remote catalog, which can take minutes.
+    scope = ["--marketplace", LEGACY_PLUGIN.split("@")[1]] if client == "codex" else []
+    command = [host_command(client), "plugin", "list", *scope, "--json"]
     try:
         rows = json.loads(run(command))
         entries = rows["installed"] if client == "codex" else rows

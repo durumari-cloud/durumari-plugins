@@ -20,7 +20,10 @@
   space the same way the save did (`target_project_id` or this conversation's
   `project_ref`, never both), and cite it by name and sha256 in the body. Attach only what the decision depends on, never
   credentials or screenshots of them.
-- Originals are bounded to 2MiB; stored files to 1MiB. PNG IDAT streams are
+- PDF, docx, xlsx, pptx, hwp and hwpx files are kept as they are up to 10MiB (32MiB a
+  document in all); above 2MiB send them with action=`upload_ticket`, not base64. Files with
+  macros are refused.
+- Other sources are bounded to 2MiB; stored files to 1MiB. PNG IDAT streams are
   recompressed losslessly at level9 only when smaller, preserving metadata and
   scanline bytes. A PNG, JPEG or WebP still over 1MiB is shrunk lossily in the same
   format (quality 85, then the longer edge scaled down, never below 320px); the

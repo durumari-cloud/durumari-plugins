@@ -7,6 +7,7 @@ import os
 import re
 import time
 import traceback
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -154,15 +155,27 @@ class HookRecovery:
             pass
 
 
+# The last good rules, shown when a new conversation cannot reach the server.
+SNAPSHOT_FILE = "session-snapshot.json"
+
+
+def forget_snapshot(name: str) -> None:
+    """Another connection, or none, must not show what the one before was given."""
+    with suppress(AdapterError, OSError):
+        (recovery_root() / profile_name(name) / SNAPSHOT_FILE).unlink(missing_ok=True)
+
+
 def clear_hook_recovery(name: str) -> None:
-    """New credentials permit an immediate retry; existing queues stay untouched."""
+    """New credentials permit an immediate retry; existing queues stay untouched.
+
+    Tokens are renewed every few minutes, so the copy of the rules stays (#1077)."""
     directory = recovery_root() / profile_name(name)
     if not directory.exists():
         return
     try:
         with process_lock(directory, timeout=0.05):
             for path in directory.glob("*.json"):
-                if not path.is_symlink():
+                if path.name != SNAPSHOT_FILE and not path.is_symlink():
                     path.unlink(missing_ok=True)
     except (AdapterError, OSError):
         pass

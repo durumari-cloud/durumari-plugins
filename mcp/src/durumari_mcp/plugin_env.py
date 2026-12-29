@@ -17,6 +17,7 @@ UV_EXECUTABLE = PREFIX + "UV_EXECUTABLE"
 EXECUTION_POLICY = PREFIX + "EXECUTION_POLICY"
 SESSION_ID = PREFIX + "SESSION_ID"
 CONTEXT_DEPTH = PREFIX + "CONTEXT_DEPTH"
+WORK_RECORD = PREFIX + "WORK_RECORD"
 CLIENT = PREFIX + "CLIENT"
 INSTALLER = PREFIX + "INSTALLER"
 PLUGIN_INSTALLER_DELEGATED = PREFIX + "PLUGIN_INSTALLER_DELEGATED"
@@ -45,7 +46,7 @@ def get(name: str, environ: Mapping[str, str] | None = None) -> str | None:
     """The new name wins; the earlier name answers only when the new one is unset."""
     source = os.environ if environ is None else environ
     value = source.get(name)
-    return value if value is not None else source.get(LEGACY[name])
+    return value if value is not None or name not in LEGACY else source.get(LEGACY[name])
 
 
 def pop(name: str) -> str | None:

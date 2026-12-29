@@ -77,9 +77,9 @@ def agents_block(project_id: str) -> str:
         + "\n"
         + "- Regenerate Durumari's managed blocks and managed settings files only "
         "through their generation tools; do not edit them by hand.\n"
-        + "- Keep one Context tagged work-log per task: current Agent, goal and "
-        "remaining steps in the summary, followed by an append-only progress log. "
-        "Follow the durumari-context skill's work-log format.\n"
+        + "- Keep one work record per task: durumari_work_log_write action=save when it "
+        "finishes or stops, before that only once all its decisions are made, from this "
+        "conversation without searching or rereading.\n"
         + "- Before using an external tool, plugin or skill, check the project Policy "
         "index (shown at session start, or durumari_policy_index). When a Policy's "
         "when-line matches the work, read that Policy first and follow it at the approved "
@@ -115,6 +115,15 @@ def split(text: str) -> tuple[str, str | None, str]:
         raise ManagedTextError("invalid_managed_instructions")
     begin, end = text.index(START), text.index(END) + len(END)
     return text[:begin], text[begin:end], text[end:]
+
+
+def without_blocks(text: str) -> str:
+    """The text without its START...END blocks; a START with no END after it stays."""
+    kept, position = [], 0
+    while (begin := text.find(START, position)) >= 0 and (end := text.find(END, begin)) >= 0:
+        kept.append(text[position:begin])
+        position = end + len(END)
+    return "".join([*kept, text[position:]])
 
 
 def replace_block(text: str, block: str) -> str:

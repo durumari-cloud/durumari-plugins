@@ -167,6 +167,12 @@ def test_search_asks_for_archived_context_only_when_requested(bound, archived, s
     assert bound.calls == [("read", "/search", {"q": "결정", "after": 0, "include_archived": sent})]
 
 
+def test_search_sends_other_wordings_only_when_given(bound):
+    args = context_args(bound.root, "search", query="환불", alternative=["결제 취소", "반품"])
+    context_cli.execute(args)
+    assert bound.calls[0][2]["alternatives"] == ["결제 취소", "반품"]
+
+
 @pytest.mark.parametrize(
     ("action", "body"),
     [

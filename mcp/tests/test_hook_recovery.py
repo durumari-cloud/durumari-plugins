@@ -147,7 +147,7 @@ def test_unexpected_hook_failure_keeps_only_a_content_free_label(hook, monkeypat
 
 def test_untrusted_policy_surrogates_reach_the_host_as_strict_utf8(hook, monkeypatch, capsys):
     index = {"items": [{"when": "배포 전 \ud800", "title": "정책 \udfff 🧶", "id": "p1"}]}
-    monkeypatch.setattr(project_cli, "_quick_policy_index", lambda gateway: index)
+    monkeypatch.setattr(project_cli, "_quick_policy_index", lambda gateway, **wanted: index)
     project_cli.project_hook(hook.args)
     raw = capsys.readouterr().out.encode("ascii").decode("utf-8", errors="strict")
     frame = json.loads(raw)
@@ -167,7 +167,7 @@ def test_surrogates_outside_policy_text_still_deliver_the_whole_frame(hook, monk
             self.profile.project_id = "project-\udc80"
 
     monkeypatch.setattr(project_cli, "ProjectGateway", Gateway)
-    monkeypatch.setattr(project_cli, "_quick_policy_index", lambda gateway: None)
+    monkeypatch.setattr(project_cli, "_quick_policy_index", lambda gateway, **wanted: None)
     project_cli.project_hook(hook.args)
     raw = capsys.readouterr().out.encode("ascii").decode("utf-8", errors="strict")
     context = json.loads(raw)["hookSpecificOutput"]["additionalContext"]

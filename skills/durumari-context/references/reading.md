@@ -67,3 +67,10 @@ document does not make it a new report. The default catalog remains in id order.
 Use the same order with `next_after` when paging. If MCP fails, use the approved
 workspace CLI (`durumari-mcp context list --order created_desc` and search/read).
 Do not reconnect or infer a missing report from a failed read.
+
+## CLI in an approved workspace
+
+`durumari-mcp context list --order created_desc`, `durumari-mcp context search --query <term>`
+(`--include-archived` for archived documents) and `durumari-mcp context read --id <id>` follow
+the same contract. Pass the returned `next_after` to `--after` only if the first page is
+insufficient.

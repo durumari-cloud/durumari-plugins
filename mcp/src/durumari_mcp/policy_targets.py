@@ -19,7 +19,7 @@ _WRAPPING = "`'\"“”‘’()[]{}<>,;"
 _LINE_SUFFIX = re.compile(r"(?::\d+){1,2}$")
 _STARS = re.compile(r"\*{2,}")
 _FOLDERS = re.compile(r"(?:/\*{2,})+/")
-_TRAILING_WORD = re.compile(r"[^\x00-\x7f]+$")
+_TRAILING_WORD = re.compile(r"(?<![^\x00-\x7f])[^\x00-\x7f]+$")
 
 
 def normal_text(value: str) -> str:

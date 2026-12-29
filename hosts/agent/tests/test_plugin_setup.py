@@ -417,3 +417,8 @@ def test_prompt_context_depth_reaches_the_runtime(tmp_path, monkeypatch):
     )
     plugin.execute(args)
     assert calls[-1][-1] == "--all-projects"
+    args = plugin.parser().parse_args(
+        ["prompt-context", "--workspace", str(tmp_path), "--work-record", "끄기"]
+    )
+    plugin.execute(args)
+    assert calls[-1][-2:] == ["--work-record", "끄기"] and "--depth" not in calls[-1]

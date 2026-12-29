@@ -30,6 +30,7 @@ from durumari_mcp.context_binding import (
 from durumari_mcp.context_client import ContextClient
 from durumari_mcp.context_removal import disable, local_profile, reconcile, remove
 from durumari_mcp.credentials import AdapterError, os_store
+from durumari_mcp.hook_recovery import forget_snapshot
 from durumari_mcp.json_output import emit_json as _emit_json
 from durumari_mcp.legacy import manifest_path
 from durumari_mcp.local_upgrade import migrate_manifest
@@ -101,9 +102,15 @@ def add_commands(subcommands: Any) -> None:
                 "--query",
                 help=(
                     "Search with 1-3 distinctive terms or a short phrase in the user's language. "
-                    "Try synonyms separately; shorten queries with no results. "
+                    "Send synonyms with --alternative; shorten queries with no results. "
                     "Use list for catalog requests."
                 ),
+            )
+            parser.add_argument(
+                "--alternative",
+                action="append",
+                default=[],
+                help="Another wording of the same question; repeat it up to three times.",
             )
             parser.add_argument(
                 "--include-archived",
@@ -403,6 +410,7 @@ def connect(args: Any) -> dict[str, Any]:
                 opencode_format=opencode_format,
             )
             save_project_profile(name, profile)
+            forget_snapshot(name)
             configured = install_binding(
                 profile,
                 name,
@@ -539,11 +547,13 @@ def execute(args: Any) -> None:
     if action == "list":
         result = client.read(after=args.after, order=args.order)
     elif action == "search":
+        others = getattr(args, "alternative", None)
         result = client.read(
             "/search",
             q=args.query,
             after=int(args.after or 0),
             include_archived="true" if getattr(args, "include_archived", False) else None,
+            **({"alternatives": others} if others else {}),
         )
     elif action == "read" and identifier and args.view == "attachments":
         if args.section or args.after:

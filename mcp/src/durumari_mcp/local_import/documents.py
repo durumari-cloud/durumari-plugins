@@ -39,7 +39,11 @@ SKIP_DIRS = {
     ".next",
 }
 FRONT_MATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
-WIKI_LINK = re.compile(r"(!?)\[\[([^\]\|#\^]+)(?:[#\^][^\]\|]*)?(?:\|[^\]]*)?\]\]")
+# Without `]]` at the next `]`, the text up to there holds no link: the second choice takes it
+# at once, with an empty target.
+WIKI_LINK = re.compile(
+    r"(!?)\[\[([^\]\|#\^]++)(?:[#\^][^\]\|]*+)?(?:\|[^\]]*+)?\]\]|\[\[[^\]\|#\^][^\]]*+"
+)
 INLINE_TAG = re.compile(r"(?<![\w/&#])#([A-Za-z0-9가-힣_/-]{1,40})")
 CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 DECISION_TYPES = {"decision", "결정", "adr"}
@@ -187,7 +191,8 @@ def vault_drafts(root: Path) -> tuple[list[dict[str, Any]], int]:
     for path, key, meta, body in notes:
         relations = []
         for _embed, target in WIKI_LINK.findall(body):
-            target_id = by_name.get(target.strip().casefold().removesuffix(".md"))
+            name = target.strip().casefold().removesuffix(".md")
+            target_id = by_name.get(name) if name else None
             if target_id and target_id != ids[key] and target_id not in relations:
                 relations.append(target_id)
         heading = next(

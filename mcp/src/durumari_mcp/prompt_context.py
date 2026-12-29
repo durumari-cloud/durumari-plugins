@@ -147,24 +147,40 @@ def write_settings(value: dict[str, Any]) -> Path:
     return path
 
 
-def set_depth(depth: str, project_id: str | None) -> Path:
+def store_choice(name: str, key: str, value: str, project_id: str | None) -> Path:
     """Store the user's choice for one project, or as the default for all projects."""
-    chosen = normalize_depth(depth)
-    if chosen is None:
-        raise AdapterError("invalid_context_depth")
     current = read_settings()
-    section = current.get("prompt_context")
+    section = current.get(name)
     section = dict(section) if isinstance(section, dict) else {}
     if project_id is None:
-        section["depth"] = chosen
+        section[key] = value
     else:
         if not re.fullmatch(r"[A-Za-z0-9-]{1,128}", project_id):
             raise AdapterError("invalid_project_id")
         projects = section.get("projects")
         projects = dict(projects) if isinstance(projects, dict) else {}
-        projects[project_id] = chosen
+        projects[project_id] = value
         section["projects"] = projects
-    return write_settings({**current, "version": 1, "prompt_context": section})
+    return write_settings({**current, "version": 1, name: section})
+
+
+def stored_choices(name: str, key: str, project_id: str | None) -> dict[str, Any]:
+    """The user's choice for this project, then the user's default, by where it was found."""
+    section = read_settings().get(name)
+    if not isinstance(section, dict):
+        return {}
+    projects = section.get("projects")
+    return {
+        "user_project": projects.get(project_id) if isinstance(projects, dict) else None,
+        "user": section.get(key),
+    }
+
+
+def set_depth(depth: str, project_id: str | None) -> Path:
+    chosen = normalize_depth(depth)
+    if chosen is None:
+        raise AdapterError("invalid_context_depth")
+    return store_choice("prompt_context", "depth", chosen, project_id)
 
 
 def resolve_depth(project_id: str | None, project_default: Any = None) -> tuple[str, str]:
@@ -176,16 +192,10 @@ def resolve_depth(project_id: str | None, project_default: Any = None) -> tuple[
     found = normalize_depth(plugin_env.get(ENVIRONMENT))
     if found:
         return found, "environment"
-    section = read_settings().get("prompt_context")
-    if isinstance(section, dict):
-        projects = section.get("projects")
-        if project_id and isinstance(projects, dict):
-            found = normalize_depth(projects.get(project_id))
-            if found:
-                return found, "user_project"
-        found = normalize_depth(section.get("depth"))
+    for source, value in stored_choices("prompt_context", "depth", project_id).items():
+        found = normalize_depth(value)
         if found:
-            return found, "user"
+            return found, source
     found = normalize_depth(project_default)
     if found:
         return found, "project"
@@ -438,15 +448,21 @@ def _read(gateway: Any, path: str) -> Any:
 def search(
     gateway: Any, queries: list[str], limit: int, seconds: float = NETWORK_SECONDS
 ) -> dict[str, list[dict[str, Any]]]:
-    """One bounded search per term, in parallel; late answers are dropped."""
+    """One bounded search per term, in parallel; late answers are dropped.
+
+    The server is told how long an answer is of use, so it stops then as well (#1071)."""
     prefix = "/api/v2/projects/" + gateway.profile.project_id + "/contexts/search?"
     found: dict[str, list[dict[str, Any]]] = {}
 
+    deadline = time.monotonic() + seconds
+
     def fetch(term: str) -> None:
+        left = int((deadline - time.monotonic()) * 1000)
+        if left < 1:
+            return
+        query = {"q": term, "limit": limit, "budget_tokens": 1000, "within_ms": min(left, 2000)}
         try:
-            value = _read(
-                gateway, prefix + urlencode({"q": term, "limit": limit, "budget_tokens": 1000})
-            )
+            value = _read(gateway, prefix + urlencode(query))
         except Exception:
             return  # Advisory: the search tool stays available to the model.
         items = value.get("items") if isinstance(value, dict) else None
@@ -454,7 +470,6 @@ def search(
             found[term] = [item for item in items if isinstance(item, dict)]
 
     workers = [threading.Thread(target=fetch, args=(term,), daemon=True) for term in queries]
-    deadline = time.monotonic() + seconds
     for worker in workers:
         worker.start()
     for worker in workers:
@@ -471,7 +486,7 @@ def estimate_tokens(text: str) -> int:
 
 
 def _clean(value: Any, size: int) -> str:
-    text = " ".join(str(value or "").split())
+    text = " ".join(str(value or "").split()).replace("<", "‹")
     return text if len(text) <= size else text[: size - 1] + "…"
 
 
@@ -661,10 +676,15 @@ def ensure_prompt_hook(root: Path, client: str, name: str) -> bool:
 
 def add_command(subcommands: Any) -> None:
     command = subcommands.add_parser(
-        "prompt-context", help="Show or set per-message related Context depth"
+        "prompt-context",
+        help="Show or set per-message related Context depth, and the work record new "
+        "conversations start with",
     )
     command.add_argument("--workspace", default=os.getcwd())
     command.add_argument("--depth", help="off|light|normal|deep (끄기|가볍게|보통|깊게)")
+    command.add_argument(
+        "--work-record", help="on|off (켜기|끄기): give a new conversation the record to continue"
+    )
     command.add_argument(
         "--all-projects", action="store_true", help="Set the user's default for every project"
     )
@@ -688,13 +708,17 @@ def _workspace_project(root: Path) -> tuple[str | None, Any]:
 
 
 def execute(args: Any) -> None:
+    from durumari_mcp import work_record
+
     root = Path(args.workspace).resolve()
     project_id, cached = _workspace_project(root)
     result: dict[str, Any] = {}
-    if args.depth is not None:
+    for value, store in ((args.depth, set_depth), (args.work_record, work_record.set_enabled)):
+        if value is None:
+            continue
         if not args.all_projects and project_id is None:
             raise AdapterError("project_manifest_required_or_use_all_projects")
-        set_depth(args.depth, None if args.all_projects else project_id)
+        store(value, None if args.all_projects else project_id)
         result["changed"] = "user" if args.all_projects else "user_project"
     depth, source = resolve_depth(project_id, cached)
     print(
@@ -714,6 +738,8 @@ def execute(args: Any) -> None:
                     for key, value in DEPTHS.items()
                 },
                 "applies": "next message",
+                # What a new conversation starts with; it applies from the next one.
+                "work_record": "on" if work_record.enabled(project_id) else "off",
             },
             ensure_ascii=False,
         )

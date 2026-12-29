@@ -28,10 +28,14 @@ from durumari_mcp.project_credentials import (
     save_project_profile,
 )
 from durumari_mcp.project_outbox import process_lock, state_root
+from durumari_mcp.running_agent import running_agent
 from durumari_mcp.server_aliases import request_origin
 from durumari_mcp.version_info import parse_version, runtime_version, user_agent
 
 MAX_PROJECT_RESPONSE_BYTES = 1_048_576
+# One stored file, at most 1 MiB, comes back as base64 in JSON.
+MAX_FILE_RESPONSE_BYTES = 1_500_000
+FILE_CONTENT_PATHS = {"/api/v2/agent/files/upload", "/api/v2/agent/files/attachment"}
 
 
 class ContextFailure(AdapterError):
@@ -221,6 +225,8 @@ class ProjectTransport:
         # Which surface this client is (`mcp` or `cli`), told to the server so a document
         # value's history names it; unset means a plain REST client.
         self.via: str | None = None
+        # Which Agent runs it, on a connection that several share (running_agent.py).
+        self.agent: str | None = None
         self.origin = request_origin(ProjectProfile.origin(origin))
         self.opener = build_opener(
             ProxyHandler({}), NoRedirect(), HTTPSHandler(context=ssl.create_default_context())
@@ -266,6 +272,8 @@ class ProjectTransport:
             headers["X-Durumari-Project-Ref"] = project_ref
         if self.via in ("mcp", "cli"):
             headers["X-Durumari-Via"] = self.via
+        if self.agent:
+            headers["X-Durumari-Agent"] = self.agent
         if token is not None:
             headers["Authorization"] = scheme + " " + token.get_secret_value()
         if idempotency_key:
@@ -304,12 +312,15 @@ class ProjectTransport:
             else 10
         )
         replayable = request.get_method() == "GET" or idempotency_key is not None
+        limit = (
+            MAX_FILE_RESPONSE_BYTES if path in FILE_CONTENT_PATHS else MAX_PROJECT_RESPONSE_BYTES
+        )
         try:
             with self._open(request, timeout, replayable) as response:
                 if response.status == 204:
                     return {}
-                data = response.read(MAX_PROJECT_RESPONSE_BYTES + 1)
-                if len(data) > MAX_PROJECT_RESPONSE_BYTES:
+                data = response.read(limit + 1)
+                if len(data) > limit:
                     raise AdapterError("project_response_too_large")
                 value = json.loads(data)
                 if not isinstance(value, dict):
@@ -319,6 +330,7 @@ class ProjectTransport:
             if error.code == 429 and path in {
                 "/api/v2/agent/file-uploads",
                 "/api/v2/agent/file-uploads/status",
+                "/api/v2/agent/files/remove_upload",
             }:
                 try:
                     data = error.read(16001)
@@ -381,6 +393,7 @@ class ProjectGateway:
         profile.check_client(client)
         profile.check_binding()
         self.transport = ProjectTransport(profile.gateway_origin)
+        self.transport.agent = running_agent(client)
         self.profile = profile
 
     def _refresh_journal(self, profile: ProjectProfile, *, begin: bool = False) -> bool:
@@ -432,7 +445,17 @@ class ProjectGateway:
                 temporary.unlink(missing_ok=True)
         return False
 
-    def _profile(self) -> ProjectProfile:
+    def renew(self) -> None:
+        """Rotate an expired token in the way that survives being cut off, or not at all.
+
+        For the start hook, which its host may end at any moment: the journal then lets
+        the next call finish the same rotation. The one-use refresh of older servers has
+        no such journal, so it is left to a call that can wait.
+        """
+        with process_lock(self.root / (self.name + ".credentials")):
+            self._profile(recoverable_only=True)
+
+    def _profile(self, *, recoverable_only: bool = False) -> ProjectProfile:
         profile = load_project_profile(self.name)
         if profile.disabled:
             raise AdapterError("project_removed")
@@ -460,7 +483,7 @@ class ProjectGateway:
                     self.root / (self.name + ".credentials") / "refresh.enc",
                 )
             except AdapterError as error:
-                if str(error) != "project_refresh_not_supported":
+                if str(error) != "project_refresh_not_supported" or recoverable_only:
                     raise
                 profile = self._legacy_refresh(profile)
             else:
@@ -585,6 +608,7 @@ class ProjectGateway:
             raise AdapterError("project_profile_changed")
         prefix = "/api/v2/projects/" + profile.project_id + "/contexts"
         route = path.split("?", 1)[0]
+        # Every operation a tool lists needs its route here (tests/test_folder_tool_routes.py).
         valid = (
             re.fullmatch(
                 re.escape(prefix) + r"(?:/(?:search|changes|operations/[A-Za-z0-9_.:-]{1,128}|"
@@ -594,8 +618,13 @@ class ProjectGateway:
             )
             or (route == prefix + "/work-logs/session" and method == "GET")
             or (
-                route == "/api/v2/projects/" + profile.project_id + "/document-types"
-                and method == "GET"
+                method == "GET"
+                and re.fullmatch(
+                    re.escape("/api/v2/projects/" + profile.project_id)
+                    + r"/(?:document-types(?:/[A-Za-z0-9_.:-]{1,64}/rows)?"
+                    r"|contexts/[A-Za-z0-9-]{1,64}/activity)",
+                    route,
+                )
             )
             or re.fullmatch(
                 re.escape("/api/v2/projects/" + profile.project_id + "/issue-imports")
@@ -606,17 +635,39 @@ class ProjectGateway:
             or (
                 method == "POST"
                 and re.fullmatch(
-                    r"/api/v2/agent/work-logs/(?:list|read|revision|create|update|import|operation)",
+                    r"/api/v2/agent/work-logs/(?:list|read|revision|create|update|save|import|operation)",
                     route,
                 )
+            )
+            or (
+                method == "POST"
+                and re.fullmatch(
+                    r"/api/v2/agent/(?:access-requests|secrets/accounts"
+                    r"|chat-inbox/(?:list|read|organize|discard)"
+                    r"|meeting-transcripts/"
+                    r"(?:correct_segment|delete_segment|restore_segment|name_speaker))",
+                    route,
+                )
+            )
+            or (
+                method == "PATCH"
+                and re.fullmatch(r"/api/v2/agent/skills/[a-f0-9-]{36}/adoption", route)
             )
             or re.fullmatch(r"/api/v2/agent/proposals/(?:create|list|read|apply|status)", route)
             or route == "/api/v2/agent/connection"
             or route == "/api/v2/agent/glossary"
             or route in {"/api/v2/agent/file-uploads", "/api/v2/agent/file-uploads/status"}
+            or (
+                method == "POST"
+                and re.fullmatch(
+                    r"/api/v2/agent/files/(?:files|uploads|upload|attachments|attachment|"
+                    r"remove_upload|attach_upload)",
+                    route,
+                )
+            )
             or re.fullmatch(
                 r"/api/v2/agent/requests/"
-                r"(?:participants|list|read|create|note|revise|respond|decide)",
+                r"(?:participants|list|read|create|note|revise|respond|decide|cancel)",
                 route,
             )
             or re.fullmatch(

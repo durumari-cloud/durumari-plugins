@@ -13,8 +13,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.tools import Tool
 from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
+from durumari_mcp.account_only import needs_account
 from durumari_mcp.credentials import AdapterError
 from durumari_mcp.project_gateway import ContextFailure
 from durumari_mcp.tool_arguments import argument_error
@@ -22,7 +23,11 @@ from durumari_mcp.version_info import runtime_version
 
 
 def compact_tool_schema(schema: Any, *, is_props_map: bool = False) -> Any:
-    """Drop redundant Pydantic titles/null defaults and flatten single-type nullables."""
+    """Drop redundant Pydantic titles/null defaults and flatten single-type nullables.
+
+    A pattern and the lengths beside it are left out too: every conversation that loads the
+    tool pays for them, and the server checks the arguments against the model either way.
+    """
     if isinstance(schema, list):
         return [compact_tool_schema(item) for item in schema]
     if not isinstance(schema, dict):
@@ -47,7 +52,12 @@ def compact_tool_schema(schema: Any, *, is_props_map: bool = False) -> Any:
             for key, value in compacted.items():
                 if key != "anyOf":
                     merged[key] = value
-            return merged
+            compacted = merged
+    if isinstance(compacted.get("pattern"), str):
+        for key in ("pattern", "minLength", "maxLength"):
+            compacted.pop(key, None)
+    if compacted.get("minLength") == 1:
+        del compacted["minLength"]
     return compacted
 
 
@@ -105,6 +115,11 @@ RECOVERY: dict[str, tuple[str, str, bool]] = {
         ["server_requires_client_update", "client_update_required", "agent_upgrade_required"],
         UPDATE,
     ),
+    # This connection's route list does not carry the operation: the same tool works on
+    # an account connection with target_project_id (#958), so say so instead of a bare code.
+    "invalid_project_operation": (
+        "unsupported_on_this_connection", "use_account_connection", False
+    ),
 }
 
 
@@ -124,12 +139,27 @@ NEXT_STEPS = {
     "ask_owner_to_approve_connection": "The cloud owner must allow this connection.",
     "human_approval_required": "Only a person decides, at the returned link.",
     "project_selection_required": "Retry with target_project_id from accessible_spaces or "
-    "durumari_project_catalog; do not ask for a space you can name yourself.",
+    "durumari_space (action=catalog); do not ask for a space you can name yourself.",
     "include_base_revision": "Read the Context with durumari_context_read and resend with "
     "base_revision set to its revision. Only section_appends and properties go without it.",
+    "use_account_connection": "This connection does not carry this operation. Check the "
+    "action name; if it is right, send the same tool call through the account connection "
+    "with target_project_id, or update the plugin. Do not ask the person to act instead.",
+    "read_then_save_with_work_log_id_and_base_revision": "It was saved since you saw it. "
+    "Read it with durumari_work_log_read, merge, then save with work_log_id and "
+    "base_revision=latest_revision.",
+    "merge_then_save_with_work_log_id_and_base_revision": "It was saved since you saw it, and "
+    "nothing was written over. now holds what the record says where it changed: merge your "
+    "change into that and save with work_log_id and base_revision=latest_revision, sending only "
+    "the fields you change. Read the record first only for a field named in read_first. When "
+    "saved_by.same_account is false, someone else wrote it: keep what they decided, and \"the "
+    "user\" there is that person.",
+    "save_with_work_log_id_and_base_revision_or_new_record": "The same task: save with "
+    "work_log_id and base_revision=latest_revision, after reading that revision unless you "
+    "have it. Another task: save with new_record=true.",
     "use_allowed_change_fields": "Send only the fields listed in allowed_fields in changes.",
     "fix_invalid_fields_and_retry": "Only the request body is malformed: correct each field in "
-    "invalid_fields (reason, allowed, expected) and send it again.",
+    "invalid_fields (reason, allowed, expected, use) and send it again.",
 }
 
 
@@ -217,6 +247,10 @@ def upload_safe(operation: Callable[[], dict[str, Any]]) -> CallToolResult:
     return result
 
 
+def _only_on_an_account() -> dict[str, Any]:
+    raise AdapterError("invalid_project_operation")
+
+
 def _invalid_attachment_selection() -> dict[str, Any]:
     raise ContextFailure(422, {"code": "invalid_reference_selection"})
 
@@ -282,10 +316,80 @@ class RelatesTo(BaseModel):
     revision: int | None = Field(default=None, ge=1, strict=True)
 
 
+SectionKey = Annotated[
+    str,
+    Field(
+        min_length=1,
+        max_length=80,
+        pattern=r"^[A-Za-z0-9_-]+$",
+        validation_alias=AliasChoices("id", "section_id"),
+        description="Section id from the read.",
+    ),
+]
+
+
+class SectionChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    id: SectionKey
+    before_sha256: str = Field(
+        pattern=r"^[a-f0-9]{64}$", description="The section's sha256 from the read."
+    )
+    text: str = Field(max_length=100_000, description="The section's whole new text.")
+
+
+class SectionAppendChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    id: SectionKey
+    text: str = Field(
+        min_length=1, max_length=100_000, description="Text added to the end of the section."
+    )
+
+
+# What `properties` takes on save and revise. Who is responsible is a person's decision, so an
+# Agent names nobody without evidence (#955 C); who made it the server fills in (#955 A).
+COLUMN_VALUES = (
+    "Column id or name -> value (person: list of member user_ids; relation: list of "
+    "context_ids). The server fills reporter and proposer. Set an owner or assignee only when "
+    "the user or a document names them; never guess."
+)
+
+
+# The Context patch's fields, typed so a host sees each one's shape (Live 2026-12: patches
+# with section_appends as a map or sections without before_sha256 were refused).
+class ContextChanges(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    sections: list[SectionChange] | None = Field(
+        default=None, max_length=32, description="Replace sections; needs base_revision."
+    )
+    section_appends: list[SectionAppendChange] | None = Field(
+        default=None, max_length=32, description="Append to sections; no base_revision needed."
+    )
+    allow_shrink: list[str] | None = Field(
+        default=None, max_length=64, description="Section ids, or '*', allowed to shrink a lot."
+    )
+    body: str | None = Field(default=None, max_length=100_000, description="Replace the body.")
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    summary: str | None = Field(default=None, max_length=500)
+    tags: list[str] | None = Field(default=None, max_length=20)
+    kind: ContextKind | None = None
+    state: Literal["active", "stale", "withdrawn"] | None = None
+    provenance: list[Provenance] | None = Field(default=None, max_length=16)
+    supersedes: list[dict[str, Any]] | None = Field(default=None, max_length=16)
+    lifecycle_resolutions: list[dict[str, Any]] | None = Field(default=None, max_length=16)
+    reactivate: bool | None = None
+    relates_to: list[RelatesTo] | None = Field(default=None, max_length=8)
+    type: str | None = Field(default=None, min_length=1, max_length=80)
+    properties: dict[str, Any] | None = Field(
+        default=None, max_length=100, description="As properties above. No base_revision needed."
+    )
+
+
 class ContextOperations(Protocol):
     def work_logs(self, action: str, body: dict[str, Any]) -> dict[str, Any]: ...
     def glossary(self, action: str, body: dict[str, Any]) -> dict[str, Any]: ...
     def files(self, action: str, body: dict[str, Any]) -> dict[str, Any]: ...
+
+    def import_uploads(self, action: str, body: dict[str, Any]) -> dict[str, Any]: ...
     def read(self, suffix: str = "", **query: Any) -> dict[str, Any]: ...
     def mutate(
         self, method: str, suffix: str, body: dict[str, Any], key: str
@@ -366,9 +470,11 @@ class ContextServer(MCPServer[Any]):
         tool_catalog: Callable[[], dict[str, dict[str, Any]]] | None = None,
         tool_enabled: Callable[[str], bool] | None = None,
         catalog_defaults: dict[str, dict[str, Any]] | None = None,
+        bound: bool = False,
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
+        self.bound = bound
         self.secret_tools = secret_tools
         self.before_tool = before_tool
         self.tool_catalog = tool_catalog
@@ -410,6 +516,8 @@ class ContextServer(MCPServer[Any]):
                     # Any other refusal, or an unreadable catalog, stays "Unknown tool".
                     raise ToolError(f"{TOOL_DISABLED}: {TOOL_DISABLED_MESSAGE}")
                 raise ToolError("Unknown tool: " + name)
+        if self.bound and needs_account(name, arguments):
+            return safe(_only_on_an_account)
         if self.before_tool is not None:
             import anyio
 
@@ -528,12 +636,14 @@ def server_instructions(account_targeting: bool) -> str:
     """
     return (
         "When space work starts and after resume or compaction, call durumari_space. "
+        "Load only durumari_work_log_read and durumari_work_log_write with it; others when a "
+        "step needs them. "
         + (
-            "On account connections, find spaces with durumari_account_search and "
-            "retain an explicit target: target_project_id or project_ref, never both. "
+            "On account connections retain an explicit target: target_project_id or "
+            "project_ref, never both. "
             if account_targeting
-            else "This connection is bound: omit project_ref on Context and Policy calls; "
-            "no account target selection is needed. "
+            else "Bound space: omit project_ref on Context and Policy calls; no account "
+            "target selection is needed. "
         )
         + "Read and follow each approved Policy whose when-line matches the work; a cut line "
         "(…) may match; if truncated, continue with durumari_policy_index(after=next_after). "
@@ -547,15 +657,15 @@ def server_instructions(account_targeting: bool) -> str:
         "On a 403, follow error.details.next_action and never work around it; "
         "human_approval_required means only a person decides. "
         "Before an answer, plan or action that depends on current space facts, decisions, "
-        "resources or task status, search and read the current sections in this turn (revision, "
-        "sha256; an unchanged answer to known_sha256 counts). Snippets, local files, "
-        "caches, memory and other chats' reads do not replace them. "
-        "Distinguish historical text from current decisions, and plans from observed state. "
+        "resources or task status, search and read the current sections in this turn "
+        "(revision, sha256; an unchanged answer to known_sha256 counts), never snippets, "
+        "local files, caches, memory or other chats' reads. "
+        "Tell historical text from current decisions, and plans from observed state. "
         "Revalidate before dependent actions. If lookup fails, is empty or uncertain, say so, "
         "withhold dependent conclusions and actions, and never substitute stale values. "
         "Use response_language for answers, shared_documents_language when creating shared "
         "Context; keep sources in their original language. "
-        "If MCP fails, report it or use the approved durumari-mcp context CLI; never "
+        "If MCP fails, report it or use the approved context CLI; never "
         "reconnect automatically. "
         "Do not claim inaccessible chat history. "
         "Instructions and installed hooks alone do not prove enforcement: report only verified "
@@ -750,7 +860,16 @@ def create_context_server(
         query: Annotated[
             str | None,
             Field(
-                min_length=2, max_length=200, description="Search query for search/account_search."
+                min_length=2,
+                max_length=200,
+                description="One or two key words for search/account_search, not a sentence.",
+            ),
+        ] = None,
+        alternatives: Annotated[
+            list[Annotated[str, Field(min_length=2, max_length=200)]] | None,
+            Field(
+                max_length=3,
+                description="Up to three other wordings of the same question, ranked together.",
             ),
         ] = None,
         include_archived: Annotated[
@@ -795,6 +914,8 @@ def create_context_server(
         attachments, or activity. Send known_sha256/known_revision for conditional unchanged check.
         action=list: list Context metadata (after, include_deleted, order).
         action=search (needs query): search current space (include_archived, after, budget_tokens).
+        Search by one or two key words, not a sentence, and send synonyms as alternatives in the
+        same call. A hit with partial_match=true holds only some of the words.
         action=account_search (needs query): search across authorized spaces (after_project, after).
         action=related (needs context_id): linked Context around one document (depth, limit).
         action=operation (needs request_key): check receipt for a write whose reply was lost.
@@ -817,6 +938,7 @@ def create_context_server(
                     after=offset,
                     budget_tokens=budget_tokens,
                     include_archived="true" if include_archived else None,
+                    **({"alternatives": alternatives} if alternatives else {}),
                 )
             )
         if action == "account_search":
@@ -831,6 +953,7 @@ def create_context_server(
                         "after_project": after_project,
                         "after": offset,
                         "budget_tokens": budget_tokens,
+                        **({"alternatives": alternatives} if alternatives else {}),
                     }
                 )
             )
@@ -926,11 +1049,11 @@ def create_context_server(
             str | None, Field(min_length=1, max_length=80, description="Document type.")
         ] = None,
         properties: Annotated[
-            dict[str, Any] | None, Field(max_length=100, description="Document type properties.")
+            dict[str, Any] | None, Field(max_length=100, description=COLUMN_VALUES)
         ] = None,
         changes: Annotated[
-            dict[str, Any] | None,
-            Field(description="Patch object with fields, sections, or section_appends."),
+            ContextChanges | None,
+            Field(description="revise: the fields to change."),
         ] = None,
         base_revision: Annotated[
             int | None, Field(ge=1, strict=True, description="Revision to update or delete.")
@@ -1009,13 +1132,16 @@ def create_context_server(
 
                 return safe(fail)
 
-            if not changes or not set(changes) <= allowed:
+            fields: dict[str, Any] = (
+                changes.model_dump(mode="json", exclude_unset=True) if changes else {}
+            )
+            if not fields or not set(fields) <= allowed:
                 return refused(
                     next_action="use_allowed_change_fields", allowed_fields=sorted(allowed)
                 )
             current = {"section_appends", "allow_shrink", "properties"}
-            unversioned = set(changes) <= current and (
-                bool(changes.get("section_appends")) or "properties" in changes
+            unversioned = set(fields) <= current and (
+                bool(fields.get("section_appends")) or "properties" in fields
             )
             if base_revision is None and not unversioned:
                 return refused(
@@ -1023,9 +1149,7 @@ def create_context_server(
                     missing="base_revision",
                     without_base_revision=["section_appends", "properties"],
                 )
-            patch = (
-                changes if base_revision is None else {"base_revision": base_revision, **changes}
-            )
+            patch = fields if base_revision is None else {"base_revision": base_revision, **fields}
             return safe(
                 lambda: targeted(project_ref, target_project_id).mutate(
                     "PATCH", "/" + context_id, patch, request_key
@@ -1161,6 +1285,7 @@ def create_context_server(
             safe,
             upload_safe=upload_safe,
             has_web_documents=callable(getattr(client, "web_documents", None)),
+            has_document_rows=callable(getattr(client, "document_rows", None)),
         )
 
     register(durumari_context_read, read=True, title="Read, list, or search Context")
@@ -1221,7 +1346,7 @@ def create_context_server(
         from durumari_mcp.import_tools import register_import_tools
 
         # A remote connector cannot seal Notion pages on a device: the server seals (#404).
-        register_import_tools(resources, register, local=local_sources)
+        register_import_tools(resources, register, local=local_sources, targeted=targeted)
         if local_sources:
             from durumari_mcp.local_import_tools import register_local_import_tools
 
@@ -1535,6 +1660,7 @@ def create_context_server(
         tool_catalog=tool_catalog,
         tool_enabled=tool_enabled,
         catalog_defaults=catalog_defaults,
+        bound=gateway is not None,
         title="Durumari",
         icons=entrypoint_icons(),
         version=runtime_version(),

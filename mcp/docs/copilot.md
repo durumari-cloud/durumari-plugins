@@ -19,7 +19,7 @@ copilot plugin install durumari@durumari
 
 durumari-connect 스킬이나 `durumari-mcp context-connect --agents copilot`은 저장소 루트의 `.mcp.json`에 `durumari_project`를 추가합니다. Copilot CLI는 현재 폴더부터 저장소 루트까지 이 파일을 읽습니다.
 
-- Copilot CLI와 Claude Code는 같은 `.mcp.json`을 사용합니다. `copilot`이 포함되면 두 호스트가 모두 받아들이는 `"type": "stdio"`를 넣습니다. 둘을 함께 연결하면 하나의 항목에 `--client mcp`를 사용합니다. `--client` 값은 로컬 검사용 표시일 뿐이고, 서버 권한은 항상 승인된 `mcp` 연결 하나입니다.
+- Copilot CLI와 Claude Code는 같은 `.mcp.json`을 사용합니다. `copilot`이 포함되면 두 호스트가 모두 받아들이는 `"type": "stdio"`를 넣습니다. 둘을 함께 연결하면 하나의 항목에 `--client mcp`를 사용합니다. `--client` 값은 로컬 검사와 이름 표시에만 쓰고, 서버 권한은 항상 승인된 `mcp` 연결 하나입니다. 버전 기록과 접근 이력에서 Claude Code는 자기 이름으로 나오고, 자기를 밝히지 않는 Copilot CLI는 `Durumari MCP`로 나옵니다.
 - `copilot`은 실험 단계라 기본 `--agents` 목록에 넣지 않았습니다. 선택하지 않으면 기존 Claude Code 항목은 바뀌지 않습니다.
 - Copilot CLI는 `AGENTS.md`를 지침으로 읽습니다. 공통 관리 블록이 Context 사용 규칙을 제공합니다.
 - 다른 서버, 사용자 파일, 자격 증명, 미전송 요청은 설치와 제거 과정에서 유지됩니다. 같은 이름의 타 소유 항목이 있으면 `existing_mcp_binding_conflict`로 중단하고 아무 파일도 바꾸지 않습니다. 중첩 저장소와 복사된 연결 파일로는 접근할 수 없습니다.

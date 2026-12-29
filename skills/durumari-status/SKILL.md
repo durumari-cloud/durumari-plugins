@@ -1,6 +1,6 @@
 ---
 name: durumari-status
-description: Check which Durumari project this folder is bound to, whether the connection works, unconfirmed Context writes, the plugin version and the per-message related Context level. Use when the user asks "두루마리 연결 상태", "연결돼 있어?", "저장 안 된 거 있어?", "관련 문서 안내 지금 어떻게 돼 있어?", before a git init, folder move or detach, or when a hook reported a connection problem. Session start already shows most of this; run it when the user asks or something looks wrong.
+description: Check this folder's Durumari project, connection, unconfirmed writes, plugin version and related Context level. Use for "두루마리 연결 상태", "연결돼 있어?", "저장 안 된 거 있어?", before a git init, folder move or detach, or when a hook reported a connection problem.
 ---
 
 # Durumari status
@@ -37,7 +37,7 @@ Report:
 | server / project | which project this folder is bound to |
 | `pending_writes` | unconfirmed writes of the whole connection |
 | `pending_writes_this_session` | this run only |
-| `update.state` | current, update_available, update_required or unknown |
+| `update.state` | current, update_available, update_required, restart_required or unknown |
 | reason code | the safe code, in plain words |
 
 Confirm each uncertain write with `durumari_context_read` action=`operation` using its original key.
@@ -75,6 +75,7 @@ then reconnect if indicated (durumari-connect).
 | `project_local_check_failed` | a local check failed before any server request; not an outage | durumari-status, then durumari-connect if it persists |
 | Missing or copied manifest | cannot authorize a project | durumari-connect |
 | `update_required` | runtime below the server minimum | durumari-update |
+| `restart_required` | an update was installed while this app was open; it still runs the older version | ask the person to restart it ("앱을 껐다 켜 주세요"); do not update again |
 
 - Preserve OS credentials, queued work and quarantine. Never delete them to "fix" a
   status.

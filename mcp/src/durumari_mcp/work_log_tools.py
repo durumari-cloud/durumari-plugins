@@ -5,10 +5,12 @@ import json
 import re
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
+from uuid import uuid4
 
 from mcp.types import CallToolResult
-from pydantic import Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, WithJsonSchema
 
+from durumari_mcp import work_record
 from durumari_mcp.capture import contains_sensitive
 from durumari_mcp.credentials import AdapterError
 from durumari_mcp.project_gateway import ContextFailure
@@ -16,7 +18,31 @@ from durumari_mcp.project_gateway import ContextFailure
 Key = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")]
 Ref = Annotated[str, Field(min_length=1, max_length=128)]
 READS = {"list", "read", "revision", "operation"}
-WRITES = {"create", "update", "import"}
+WRITES = {"create", "update", "save", "import"}
+
+
+# As the server takes them (Live 2026-12: filters.query was refused).
+class ListFilters(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    q: str | None = Field(
+        default=None,
+        max_length=200,
+        validation_alias=AliasChoices("q", "query"),
+        description="Text to find in titles and summaries.",
+    )
+    status: Literal["unknown", "in_progress", "waiting", "complete", "stopped"] | None = None
+    assignee_id: str | None = Field(default=None, max_length=36)
+    last_saved_by: str | None = Field(default=None, max_length=36)
+    agent: str | None = Field(default=None, max_length=100)
+    updated_days: int | None = Field(default=None, ge=1, le=365, strict=True)
+    impact: Literal["open"] | None = Field(
+        default=None, description="'open': only records whose basis changed and await review."
+    )
+    after: str | None = Field(default=None, max_length=64, description="Cursor from next_after.")
+    limit: int | None = Field(default=None, ge=1, le=100, strict=True)
+    inventory: bool | None = Field(
+        default=None, strict=True, description="Legacy work-log Contexts to import; no filters."
+    )
 MIGRATION_FIELDS = {
     "title",
     "summary",
@@ -46,7 +72,7 @@ REVIEW_REASONS = frozenset(
 # English sentence-case titles, the catalog default the operations console edits (867).
 WORK_LOG_TITLES = {
     "durumari_work_log_read": "Read or list work logs",
-    "durumari_work_log_write": "Create, update, or import a work log",
+    "durumari_work_log_write": "Save, create, update, or import a work log",
 }
 
 
@@ -194,6 +220,14 @@ def deliver(
 ) -> dict[str, Any]:
     if action not in READS | WRITES or set(body) - {"body", "work_log_id", "request_key"}:
         raise AdapterError("invalid_work_log_operation")
+    fields = body.get("body") or {}
+    if (
+        action == "save"
+        or (action == "read" and fields.get("view") == "handoff")
+        or (action == "update" and fields.get("accept_handoff"))
+    ):
+        # Which conversation this is, unless the Agent said so itself.
+        body = {**body, "body": {"session_ref": work_record.session_ref(), **fields}}
     if len(json.dumps(body, ensure_ascii=False).encode()) > 64_000:
         raise AdapterError("work_log_request_too_large")
     key = body.get("request_key")
@@ -227,6 +261,86 @@ def deliver(
         raise AdapterError("invalid_work_log_receipt")
     return result
 
+
+def _typed(kind: str, *names: str) -> dict[str, Any]:
+    return {name: {"type": kind} for name in names}
+
+
+def _rows(description: str) -> dict[str, Any]:
+    return {"type": "array", "items": {"type": "object"}, "description": description}
+
+
+# Written out, not a model: some hosts do not follow its $ref.
+BASIS = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            **_typed("string", "context_id", "section_id", "sha256"),
+            **_typed("integer", "revision"),
+        },
+        "required": ["context_id", "section_id", "revision", "sha256"],
+    },
+}
+# The body by hand and short, since every conversation pays for it: the server checks the body
+# and names what is wrong with it.
+BODY = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "base_revision": {"type": "integer", "description": "update: required, as read."},
+        **_typed("string", "title", "summary", "completed", "remaining", "next_action"),
+        "constraints": {"type": "string", "description": "What save calls decisions."},
+        "status": {
+            "type": "string",
+            "enum": ["unknown", "in_progress", "waiting", "complete", "stopped"],
+        },
+        "evidence": {"type": "array", "items": {"type": "string"}},
+        "event": {
+            "type": "object",
+            "properties": _typed("string", "text"),
+            "required": ["text"],
+            "description": "A line of the progress log.",
+        },
+        "basis": _rows("create: as the basis argument."),
+        "add_basis": _rows("update: more of the same."),
+        "results": _rows("create: where the result is, {context_id, revision, section_id?}."),
+        "add_results": _rows("update: more of the same."),
+        "accept_handoff": {
+            "type": "boolean",
+            "description": "update: take the record over, with agent.",
+        },
+        "review": {
+            "type": "object",
+            "description": "update, when a basis changed: {verdict: "
+            "unaffected|needs_fix|deferred, reason, links: [{link_id, change, sha256}]} of "
+            "impact.items[], its current.sha256.",
+        },
+        "resolution": {
+            "type": "object",
+            "description": "update, after needs_fix: {link_ids, result: {context_id, revision}, "
+            "verification: how it was checked}.",
+        },
+    },
+}
+# What the flat arguments of a save are called in the body of a create or an update.
+BODY_NAMES = {
+    "create": {"decisions": "constraints"},
+    "update": {"decisions": "constraints", "basis": "add_basis"},
+}
+SAVE_HELP = (
+    "Save a work record: where a task stands, for whoever continues it. Use it when the "
+    "person asks to keep the work, or when the rules of the folder or space call for it.\n\n"
+    "action=save when you finish or stop, and at most once before that, when all decisions "
+    "are made (status=in_progress): title, decisions, completed, remaining and next_action from "
+    "what this conversation holds, and basis when it relied on Context sections it read; do not "
+    "search, read or check code first. Name people instead of writing \"the user\": a "
+    "teammate's AI may read it next. To save again, "
+    "send only the fields that changed, with the receipt's work_log_id and its revision as "
+    "base_revision. Without them the server updates the record this conversation saved under "
+    "that title, else creates one. It refuses a record changed since: details say what to "
+    "send. create, update and import take a stable request_key."
+)
 
 # Teammate handoff requests (#225), file/branch claims (#226) and raw material (#230): the
 # former durumari_work_log_collab, folded into the read and write tools by action.
@@ -281,25 +395,23 @@ def register_work_log_tools(
         return value
 
     read_actions = ("list", "read", "revision", "operation") + (COLLAB_READS if collab else ())
-    write_actions = ("create", "update", "import") + (COLLAB_WRITES if collab else ())
+    write_actions = ("save", "create", "update", "import") + (COLLAB_WRITES if collab else ())
     ReadAction = Literal[read_actions]  # type: ignore[valid-type]
     WriteAction = Literal[write_actions]  # type: ignore[valid-type]
     read_help = (
         "list, read, revision or operation"
         + (
-            "; raw_read (raw material), request_list (teammate requests), claim_list "
-            "(file/branch claims) or claim_check_git (overlap check for a Git state)"
+            "; raw_read (raw material), request_list, claim_list or claim_check_git"
             if collab
             else ""
         )
         + "."
     )
     write_help = (
-        "create, update or import"
+        "save (where the task stands, in one call), create, update or import"
         + (
-            "; raw_delete, raw_delete_mine, raw_visibility, raw_set_policy (raw material), "
-            "request_create, request_respond, request_decline (teammate requests), claim or "
-            "claim_release (file/branch claims)"
+            "; raw_* (raw material), request_* (teammate requests), claim and claim_release "
+            "(file/branch claims)"
             if collab
             else ""
         )
@@ -312,7 +424,7 @@ def register_work_log_tools(
         view: Annotated[
             Literal["handoff", "records", "items", "policy"] | None,
             Field(
-                description="read: 'handoff' for a compact task-takeover bundle. raw_read: "
+                description="read: 'handoff', the bundle to take a task over with. raw_read: "
                 "records (default), items (needs raw_id) or policy."
             ),
         ] = None,
@@ -323,8 +435,8 @@ def register_work_log_tools(
             Key | None, Field(description="Idempotency key for operation recovery.")
         ] = None,
         filters: Annotated[
-            dict[str, Any] | None,
-            Field(description="Optional filter and cursor object for list."),
+            ListFilters | None,
+            Field(description="list: optional filters and cursor."),
         ] = None,
         raw_id: Annotated[Id | None, Field(description="Raw record ID for raw_read.")] = None,
         after: Annotated[
@@ -348,8 +460,7 @@ def register_work_log_tools(
             Field(
                 min_length=1,
                 max_length=256,
-                description="read with view='handoff': your own session reference, so the "
-                "session holding the work is not told to wait for itself.",
+                description="view='handoff': your own session reference, if known.",
             ),
         ] = None,
         project_ref: Annotated[
@@ -391,7 +502,8 @@ def register_work_log_tools(
         if action == "list":
             return safe(
                 lambda: targeted(project_ref, target_project_id).work_logs(
-                    "list", {"body": filters or {}}
+                    "list",
+                    {"body": filters.model_dump(exclude_none=True) if filters else {}},
                 )
             )
         if action == "revision":
@@ -416,7 +528,12 @@ def register_work_log_tools(
             lambda: targeted(project_ref, target_project_id).work_logs(
                 "read",
                 {
-                    "work_log_id": require_arg(work_log_id),
+                    # Without an id, a handoff is of the record to continue.
+                    **(
+                        {}
+                        if view and work_log_id is None
+                        else {"work_log_id": require_arg(work_log_id)}
+                    ),
                     **(
                         {
                             "body": {
@@ -433,13 +550,14 @@ def register_work_log_tools(
 
     if collab:
         durumari_work_log_read.__doc__ = (
-            "List, read, inspect a revision, or recover a write receipt for work logs; read "
-            "raw material, teammate requests and file/branch claims.\n\n"
-            "Actions: list (filters), read (work_log_id, optional view='handoff'), "
-            "revision (work_log_id, revision), operation (request_key), raw_read "
-            "(work_log_id with view records or items and raw_id, after; or view=policy), "
-            "request_list (work_log_id), claim_list, claim_check_git (branch, dirty_files, "
-            "head_sha, base_sha). A raw_read of content is recorded as read by you."
+            "Find and read work records: where a task stands.\n\n"
+            "action=read with view='handoff' and no work_log_id: the unfinished record to "
+            "continue. Another one: action=list with filters.q (a word of its title), then "
+            "action=read with its work_log_id. revision (work_log_id, revision); operation "
+            "(request_key) recovers a write receipt; raw_read (work_log_id with view records "
+            "or items and raw_id, after; or view=policy) is recorded as read by you; "
+            "request_list (work_log_id): teammate requests; claim_list and claim_check_git: "
+            "file/branch claims and their overlap with a Git state."
         )
 
     def durumari_work_log_write(
@@ -448,15 +566,67 @@ def register_work_log_tools(
             Key | None,
             Field(
                 description="Unique idempotency key for safe retries; needed by create, "
-                "update and import."
+                "update and import, made for a save that names none."
             ),
         ] = None,
         work_log_id: Annotated[
-            Ref | None, Field(description="Work log UUID for update, request_* and claim.")
+            Ref | None,
+            Field(
+                description="Work log UUID for update, request_* and claim. save: the record "
+                "to continue, with base_revision."
+            ),
+        ] = None,
+        title: Annotated[
+            str | None,
+            Field(max_length=200, description="save: the task; needed for a new record."),
+        ] = None,
+        decisions: Annotated[
+            str | None,
+            Field(max_length=2000, description="save: rules and choices to keep, and why."),
+        ] = None,
+        completed: Annotated[
+            str | None,
+            Field(max_length=2000, description="save: what is done and how it was checked."),
+        ] = None,
+        remaining: Annotated[
+            str | None,
+            Field(max_length=2000, description="save: what is left or not verified."),
+        ] = None,
+        next_action: Annotated[
+            str | None, Field(max_length=2000, description="save: the first thing to do next.")
+        ] = None,
+        basis: Annotated[
+            Annotated[list[dict[str, Any]], WithJsonSchema(BASIS)] | None,
+            Field(
+                description="The sections this conversation read and relied on, so that a later "
+                "change to one shows on the record. section_id and sha256 are sections[].id and "
+                "sections[].sha256 of durumari_context_read."
+            ),
+        ] = None,
+        status: Annotated[
+            Literal["in_progress", "waiting", "complete", "stopped"] | None,
+            Field(
+                description="save: waiting (default, to be continued), in_progress when you go "
+                "on now, complete or stopped. Without it, a finished record stays finished "
+                "unless remaining or next_action says what is left."
+            ),
+        ] = None,
+        base_revision: Annotated[
+            int | None,
+            Field(ge=1, strict=True, description="save: the revision of work_log_id you saw."),
+        ] = None,
+        new_record: Annotated[
+            bool | None,
+            Field(description="save: true when it is another task than the refusal named."),
         ] = None,
         body: Annotated[
-            dict[str, Any] | None,
-            Field(description="Work log payload for create or update (needs base_revision)."),
+            Annotated[dict[str, Any], WithJsonSchema(BODY)] | None,
+            Field(
+                description="Fields for create or update, lists replaced whole; also "
+                "waiting_reason, assignee_id, failed_approaches [{approach, reason}], "
+                "retry_condition, acceptance_criteria, acceptance_checks; update: "
+                "hand_off {agent or assignee_id}, remove_link_ids, verification, policy_outcomes."
+            ),
         ] = None,
         context_id: Annotated[
             Ref | None, Field(description="Legacy Context UUID for import.")
@@ -481,7 +651,12 @@ def register_work_log_tools(
             Id | None, Field(description="request_respond or request_decline: the request ID.")
         ] = None,
         summary: Annotated[
-            str | None, Field(max_length=2000, description="request_create: what is asked.")
+            str | None,
+            Field(
+                max_length=2000,
+                description="save: one line on where it stands, for lists. request_create: "
+                "what is asked.",
+            ),
         ] = None,
         note: Annotated[
             str | None,
@@ -489,7 +664,10 @@ def register_work_log_tools(
         ] = None,
         agent: Annotated[
             str | None,
-            Field(max_length=100, description="request_* or claim: the Agent's name."),
+            Field(
+                max_length=100,
+                description='The Agent\'s name, such as "Claude Code"; not with verification.',
+            ),
         ] = None,
         resource_kind: Annotated[
             Literal["file", "branch"] | None, Field(description="claim: file or branch.")
@@ -502,7 +680,12 @@ def register_work_log_tools(
             int | None, Field(ge=30, le=86400, description="claim: lifetime in seconds.")
         ] = None,
         session_ref: Annotated[
-            str | None, Field(max_length=256, description="claim: the Agent session reference.")
+            str | None,
+            Field(
+                max_length=256,
+                description="claim: the Agent session reference. save, accept_handoff: the "
+                "conversation's own, filled in when it is known.",
+            ),
         ] = None,
         project_ref: Annotated[
             Ref | None,
@@ -510,10 +693,13 @@ def register_work_log_tools(
         ] = None,
         target_project_id: Annotated[
             Ref | None,
-            Field(description="Explicit project UUID for account-scoped connections."),
+            Field(
+                description="The space's UUID: writes are refused without it or project_ref. It is "
+                "project_id in durumari_space and in what this conversation read."
+            ),
         ] = None,
     ) -> CallToolResult:
-        """Create, update, or import a work record with a stable request_key."""
+        """Save, create, update, or import a work record."""
         if action in COLLAB_ACTIONS:
             if action not in write_actions:
                 return safe(lambda: (_ for _ in ()).throw(AdapterError("invalid_tool_arguments")))
@@ -545,8 +731,34 @@ def register_work_log_tools(
             return safe(
                 lambda: collab_call(targeted, project_ref, target_project_id, action, values)
             )
+        flat = {
+            "title": title,
+            "summary": summary,
+            "decisions": decisions,
+            "completed": completed,
+            "remaining": remaining,
+            "next_action": next_action,
+            "basis": basis,
+            "status": status,
+            "agent": agent,
+            "session_ref": session_ref,
+            "base_revision": base_revision,
+            "new_record": new_record,
+        }
+        state = {name: value for name, value in flat.items() if value is not None}
+        if action == "save":
+            sent = {
+                **({"work_log_id": work_log_id} if work_log_id else {}),
+                "request_key": request_key or "save-" + uuid4().hex,
+                "body": {**(body or {}), **state},
+            }
+            return safe(lambda: targeted(project_ref, target_project_id).work_logs("save", sent))
         if request_key is None:
             return safe(lambda: (_ for _ in ()).throw(AdapterError("invalid_tool_arguments")))
+        if action in BODY_NAMES and state:
+            # Sent beside the body they would be dropped, and the receipt would still say stored.
+            names = BODY_NAMES[action]
+            body = {**(body or {}), **{names.get(name, name): state[name] for name in state}}
         if action == "create":
             return safe(
                 lambda: targeted(project_ref, target_project_id).work_logs(
@@ -577,17 +789,12 @@ def register_work_log_tools(
             )
         )
 
+    durumari_work_log_write.__doc__ = SAVE_HELP
     if collab:
         durumari_work_log_write.__doc__ = (
-            "Create, update, or import a work record with a stable request_key; send or "
-            "answer a teammate request, claim or release a file or branch, or delete raw "
-            "material or change who may read it.\n\n"
-            "raw_delete (raw_id) and raw_delete_mine remove raw records permanently; "
-            "raw_visibility (raw_id, visibility); raw_set_policy (allowed) is for a space "
-            "owner. request_create (work_log_id, recipient_id, summary) notifies the teammate "
-            "inside Durumari; request_respond or request_decline (work_log_id, request_id, "
-            "note). claim (resource_kind, resource_key, work_log_id, ttl_seconds); "
-            "claim_release (claim_id)."
+            SAVE_HELP + " Each field names the action it is for. raw_delete and raw_delete_mine "
+            "remove raw records permanently; raw_set_policy is for a space owner; "
+            "request_create notifies the teammate inside Durumari."
         )
 
     register(

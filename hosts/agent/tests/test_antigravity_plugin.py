@@ -67,6 +67,10 @@ def test_antigravity_readme_and_skills_are_complete_and_in_sync():
         assert "durumari_plugin.py" not in text
         assert "durumari-mcp " not in text
 
-    assert (ANTIGRAVITY / "skills/durumari-work-logs/SKILL.md").read_text(
-        encoding="utf-8"
-    ) == (SKILLS / "durumari-work-logs/SKILL.md").read_text(encoding="utf-8")
+    source, copy = SKILLS / "durumari-work-logs", ANTIGRAVITY / "skills/durumari-work-logs"
+    names = {path.relative_to(source) for path in source.rglob("*.md")}
+    assert names == {path.relative_to(copy) for path in copy.rglob("*.md")}
+    for name in names:
+        assert (copy / name).read_text(encoding="utf-8") == (source / name).read_text(
+            encoding="utf-8"
+        ), name

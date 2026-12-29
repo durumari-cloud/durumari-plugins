@@ -7,6 +7,7 @@ from typing import Any
 from durumari_mcp.context_binding import json_file, remove_binding, workspace_identity, write_files
 from durumari_mcp.context_outbox import ContextOutbox
 from durumari_mcp.credentials import AdapterError, profile_name
+from durumari_mcp.hook_recovery import forget_snapshot
 from durumari_mcp.legacy import manifest_path
 from durumari_mcp.onboarding import read_manifest
 from durumari_mcp.project_credentials import (
@@ -77,6 +78,7 @@ def disable(name: str, root: Path) -> ProjectProfile:
         removal_scope(profile, root)
         profile = profile.model_copy(update={"disabled": True})
         save_project_profile(name, profile)
+        forget_snapshot(name)
     ContextOutbox(state_root(), name, profile).stop()
     return profile
 

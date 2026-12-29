@@ -47,7 +47,7 @@ READ_ADMIN_ACTIONS: dict[str, frozenset[str]] = {
     "agent_connections": frozenset(
         {"list", "injection", "policy", "requests", "apps", "app", "routing"}
     ),
-    "agent_runs": frozenset({"list", "read"}),
+    "agent_runs": frozenset({"list", "read", "delegations", "auto_start"}),
 }
 
 

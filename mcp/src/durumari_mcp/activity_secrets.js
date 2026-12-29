@@ -34,7 +34,7 @@
  const open=async url=>{await openLink(url);armRefresh(current.meta,current.source);};
  function opener(parent,label,secretId,meta){
   if(!meta.project_ref)return;
-  button(parent,label,async()=>{const value=await dataTool('durumari_secret_browser',{project_ref:meta.project_ref,request_key:crypto.randomUUID(),...(secretId?{secret_id:secretId}:{})});if(!value.browser_url)throw new Error('url');await open(value.browser_url);});
+  button(parent,label,async()=>{const value=await dataTool('durumari_open_ui',{surface:'secrets',project_ref:meta.project_ref,request_key:crypto.randomUUID(),...(secretId?{resource_id:secretId}:{})});if(!value.browser_url)throw new Error('url');await open(value.browser_url);});
  }
  function listCard(source,meta,origin=source){
   current={meta,source:origin};

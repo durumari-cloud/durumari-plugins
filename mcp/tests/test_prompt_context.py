@@ -236,6 +236,13 @@ def test_parallel_searches_share_one_deadline(local_state):
     assert threading.active_count() >= 1
 
 
+def test_the_server_is_told_when_an_answer_is_too_late(local_state):
+    gateway = Gateway(local_state)
+    prompt_context.search(gateway, ["플러그인", "재정의"], 5, seconds=0.3)
+    limits = [int(parse_qs(urlsplit(path).query)["within_ms"][0]) for path in gateway.calls]
+    assert len(limits) == 2 and all(200 < limit <= 300 for limit in limits)
+
+
 def settings(path, profile="team", *, disabled=False, prompt=False):
     def group(label=None):
         hook = {
@@ -298,7 +305,9 @@ def test_switched_off_or_foreign_hooks_are_left_alone(local_state, variant):
 
 def test_cli_sets_user_depth_for_the_bound_project(local_state, monkeypatch, capsys):
     monkeypatch.setattr(prompt_context, "_workspace_project", lambda root: ("project", None))
-    args = SimpleNamespace(workspace=str(local_state), depth="가볍게", all_projects=False)
+    args = SimpleNamespace(
+        workspace=str(local_state), depth="가볍게", work_record=None, all_projects=False
+    )
     prompt_context.execute(args)
     value = json.loads(capsys.readouterr().out)
     assert (value["depth"], value["source"], value["changed"]) == (
@@ -309,7 +318,9 @@ def test_cli_sets_user_depth_for_the_bound_project(local_state, monkeypatch, cap
     assert value["levels"]["normal"]["max_tokens"] == 800
     monkeypatch.setattr(prompt_context, "_workspace_project", lambda root: (None, None))
     with pytest.raises(AdapterError):
-        prompt_context.execute(SimpleNamespace(workspace=".", depth="off", all_projects=False))
+        prompt_context.execute(
+            SimpleNamespace(workspace=".", depth="off", work_record=None, all_projects=False)
+        )
 
 
 def test_search_reuses_the_checked_profile_without_reloading_it(local_state):

@@ -411,6 +411,22 @@ def test_legacy_cleanup_targets_only_exact_host_identity_and_preserves_data(monk
     assert len(calls) == 1
 
 
+def test_codex_update_without_a_legacy_plugin_never_waits_for_the_whole_catalog(
+    monkeypatch, tmp_path
+):
+    # Codex asks its remote catalog for an unscoped list, which outlasted run()'s 180 seconds.
+    def codex(command):
+        if command[1:3] == ["plugin", "list"] and "--marketplace" not in command:
+            raise ReleaseError("release_install_command_timeout")
+        return json.dumps({"installed": [], "available": []})
+
+    cleanup = releases.retire_legacy_host
+    args = installation(monkeypatch, tmp_path)
+    monkeypatch.setattr(releases, "retire_legacy_host", cleanup)
+    monkeypatch.setattr(releases, "run", codex)
+    assert "legacy_cleanup_required" not in releases.execute_release(args)
+
+
 def test_legacy_cleanup_waits_for_verified_replacement_and_is_retryable(monkeypatch, tmp_path):
     args = installation(monkeypatch, tmp_path)
     cleaned = []

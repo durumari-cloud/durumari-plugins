@@ -6,6 +6,14 @@ from typing import Annotated, Any, Literal
 from mcp.types import CallToolResult
 from pydantic import Field
 
+Alternatives = Annotated[
+    list[Annotated[str, Field(min_length=2, max_length=200)]] | None,
+    Field(
+        max_length=3,
+        description="Up to three other wordings of the same question, ranked together.",
+    ),
+]
+
 
 def register(search: Callable[[dict[str, Any]], dict[str, Any]], register_tool: Any) -> None:
     from durumari_mcp.cloud_protocol import Budget, Reference, safe
@@ -15,9 +23,12 @@ def register(search: Callable[[dict[str, Any]], dict[str, Any]], register_tool: 
         after_project: Reference | None = None,
         after: Annotated[int, Field(ge=0, le=10000, strict=True)] = 0,
         budget_tokens: Budget = 1500,
+        alternatives: Alternatives = None,
     ) -> CallToolResult:
         """Search current Context across this account's authorized spaces.
 
+        Search by one or two key words, not a sentence, and send synonyms as alternatives in
+        the same call. A hit with partial_match=true holds only some of the words.
         No Git, folder or conversation selection is required. Each hit includes its
         project_id, project_name and cloud. Use target_project_id=project_id on Context
         CRUD tools to name that immutable target. A space ID grants no permission.
@@ -32,6 +43,7 @@ def register(search: Callable[[dict[str, Any]], dict[str, Any]], register_tool: 
                     "after_project": after_project,
                     "after": after,
                     "budget_tokens": budget_tokens,
+                    **({"alternatives": alternatives} if alternatives else {}),
                 }
             )
         )
@@ -59,9 +71,12 @@ def register_unified(
         cloud_id: Reference | None = None,
         limit: Annotated[int, Field(ge=1, le=10, strict=True)] = 5,
         after: Annotated[int, Field(ge=0, le=100, strict=True)] = 0,
+        alternatives: Alternatives = None,
     ) -> CallToolResult:
         """Search every resource kind this connection may read, as the web's global search.
 
+        Search by one or two key words, not a sentence, and send synonyms as alternatives in
+        the same call. A hit with partial_match=true holds only some of the words.
         Kinds: context, work_log, request, file, secret, board, glossary. Omit types to
         search all of them; a kind this connection has no permission or feature for is
         listed in omitted_types and never searched. Each group returns up to limit rows
@@ -80,6 +95,7 @@ def register_unified(
                     "cloud_id": cloud_id,
                     "limit": limit,
                     "after": after,
+                    **({"alternatives": alternatives} if alternatives else {}),
                 }
             )
         )

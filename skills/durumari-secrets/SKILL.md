@@ -1,6 +1,6 @@
 ---
 name: durumari-secrets
-description: Register, deploy and use secret values (API tokens, keys, passwords, connection strings, .env values) through Durumari without the value reaching chat, files, logs or command lines. Use when the user mentions 토큰, API 키, 비밀값, 시크릿, 비밀번호, 인증 정보, .env, 환경변수, 키체인, "토큰 발급해서 올려 줘", "GitHub 시크릿에 넣어 줘", "환경변수로 넣어서 실행해 줘", "공용 스킬에 필요한 값 등록"; and before any command that would print, read or pass a credential. Not for ordinary Context documents (durumari-context).
+description: Register, deploy and use secret values (tokens, API keys, passwords, .env values) through Durumari without the value reaching chat, files, logs or command lines. Use for 토큰, API 키, 비밀값, 시크릿, 비밀번호, 인증 정보, .env, 환경변수, 키체인, "GitHub 시크릿에 넣어 줘"; and before any command that would print, read or pass a credential. Not for ordinary documents (durumari-context).
 ---
 
 # Durumari secrets

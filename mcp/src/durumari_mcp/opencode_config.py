@@ -155,8 +155,11 @@ def skill_text(source: str) -> str:
 
 
 def packaged_skill() -> str:
-    path = Path(__file__).parent / "examples" / "skills" / "durumari-context" / "SKILL.md"
-    return skill_text(path.read_text(encoding="utf-8"))
+    """The skill in one file: these hosts get no references folder, so what the plugin's skill
+    reads on demand follows its text."""
+    folder = Path(__file__).parent / "examples" / "skills" / "durumari-context"
+    parts = ["SKILL.md", *(f"references/{name}.md" for name in ("spaces", "glossary", "notices"))]
+    return skill_text("\n".join((folder / name).read_text(encoding="utf-8") for name in parts))
 
 
 def skill_removal(root: Path) -> str | None:

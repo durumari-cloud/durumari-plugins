@@ -9,7 +9,10 @@
       "copy": [
         "SKILL.md",
         "references/examples.md",
-        "references/first-organize.md"
+        "references/first-organize.md",
+        "references/spaces.md",
+        "references/glossary.md",
+        "references/notices.md"
       ]
     },
     {
